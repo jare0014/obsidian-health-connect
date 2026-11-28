@@ -1,8 +1,10 @@
 # Health Connect & Biometrics Dashboard for Obsidian
 
-A sleek, privacy-first Obsidian plugin for **Desktop and Mobile (`isDesktopOnly: false`)** that automatically syncs and visualizes **Sleep, HRV, Readiness, Workouts, Hydration, and Nutrition** from **Google Health, Fitbit, Apple Health, or manually logged daily notes** directly into responsive ````health-dashboard```` charts and KPI cards.
+A sleek, privacy-first Obsidian plugin for **Desktop and Mobile (`isDesktopOnly: false`)** that syncs and visualizes **Sleep, HRV, Readiness, Workouts, Hydration, and Nutrition** into responsive ````health-dashboard```` charts and KPI cards.
 
-[![Version 1.0.0](https://img.shields.io/badge/Release-v1.0.0-blue.svg)](https://github.com/jare0014/obsidian-health-connect/releases)
+> **Data Sources & Tier 2 Roadmap:** The **free Obsidian plugin** supports **Google Health v4 Cloud REST API sync**, **watched-folder JSON imports**, and **manual daily-note logging** across Desktop and Mobile. Direct access to **Android's on-device Health Connect SDK** (for zero-cloud SAF vault sync, `MindfulnessSessionRecord` / `AlcoholConsumptionRecord` writeback, and Android home-screen widgets) is the planned **Tier 2 companion Android APK** feature.
+
+[![Release](https://img.shields.io/github/v/release/jare0014/obsidian-health-connect?include_prereleases&label=release)](https://github.com/jare0014/obsidian-health-connect/releases)
 [![Desktop & Mobile](https://img.shields.io/badge/Platform-Desktop%20%26%20Mobile-blueviolet.svg)](https://obsidian.md)
 [![BRAT Ready](https://img.shields.io/badge/BRAT-Ready-brightgreen.svg)](https://github.com/TfTHacker/obsidian42-brat)
 [![Obsidian Community](https://img.shields.io/badge/Obsidian-Community%20Plugin%20(Pending%20Review)-purple.svg)](https://obsidian.md/plugins)
@@ -30,7 +32,7 @@ A sleek, privacy-first Obsidian plugin for **Desktop and Mobile (`isDesktopOnly:
 
 ## 📱 Desktop & Mobile Architecture (`isDesktopOnly: false`)
 
-Version `1.0.0` is built with 100% cross-platform Obsidian APIs so your dashboards, activity logging, and sync work seamlessly across Desktop and Mobile:
+The plugin is built with 100% cross-platform Obsidian APIs so your dashboards, activity logging, and sync work seamlessly across Desktop and Mobile:
 
 - **Keychain `SecretStorage`**: Client secrets, refresh tokens, and imported OAuth JSON credentials are stored in Obsidian's native `SecretStorage` keychain whenever supported by your Obsidian client, keeping `data.json` free of plaintext credentials when syncing across devices.
 - **`MobileOAuthModal` & Desktop-Synced Auth**: Because mobile devices cannot run a local `localhost:8092` loopback server, tapping **Connect Google Account** on iOS or Android opens `MobileOAuthModal`. Sign in via your device browser and paste the redirect URL or `code=` parameter—or tap **Test Synced Token** if your credentials/tokens already sync from Desktop.
@@ -44,12 +46,12 @@ Version `1.0.0` is built with 100% cross-platform Obsidian APIs so your dashboar
 
 ## 🔄 How Syncing Works
 
-This plugin supports flexible syncing pipelines for both **Android/Fitbit** and **Apple Watch/iPhone** ecosystems:
+The free Obsidian plugin supports **Google Health Cloud REST sync**, **watched-folder JSON imports**, and **manual logging** across **Android/Fitbit** and **Apple Watch/iPhone** ecosystems (while direct on-device **Android Health Connect SDK** access is reserved for the planned **Tier 2 companion APK**):
 
-### 1. 🌐 Universal Cloud Sync (Google Health, Health Connect, Fitbit & Apple Watch) — *Recommended*
-* **How it works**: Connects directly to the Google Health v4 REST API (`health.googleapis.com`) via `requestUrl` using your own free, personal Google OAuth 2.0 client.
-* **📱 Android, Wear OS & Garmin**: Native sync with Pixel Watch, Samsung Galaxy Watch, Fitbit, Garmin (via Garmin Connect → Health Connect), and any wearable connected to Android **Health Connect** / **Google Health**.
-* **🍏 iPhone & Apple Watch**: Install the free **Google Fit / Google Health** app on your iPhone and allow it to sync with Apple Health. Your Apple Watch sleep, heart rate, workouts, and steps flow through Google Health straight into Obsidian on both Desktop and Mobile.
+### 1. 🌐 Google Health Cloud REST Sync (Fitbit, Wearables & Apple Health via Cloud) — *Recommended*
+* **How it works**: Connects directly to the Google Health v4 REST API (`health.googleapis.com`) via `requestUrl` using your own free, personal Google OAuth 2.0 client—it does **not** call Android's on-device Health Connect API directly.
+* **📱 Android, Wear OS & Garmin**: **Cloud REST sync** via Google Health for Pixel Watch, Samsung Galaxy Watch, Fitbit, Garmin (Garmin Connect → Android Health Connect → Google Health Cloud), and any wearable synced to Google Health. *(Prefer offline/no-cloud imports today? Use **Watched-Folder JSON** below; direct on-device Android Health Connect access without Google's cloud is the planned **Tier 2 companion APK**.)*
+* **🍏 iPhone & Apple Watch**: Use **Cloud REST sync** by letting the free **Google Fit / Google Health** iOS app sync Apple Health to Google Health, or use **Watched-Folder JSON** imports (e.g., an iOS Shortcut exporting Apple Health JSON into your vault) with no Google account required.
 * **What it syncs**:
   * **Sleep & Recovery**: Sleep duration (`Sleep_hours`), Sleep Score (`Sleep_score`), Deep Sleep (`Deep_sleep`), Sleep Stages (*Deep, REM, Light, Awake*), Wake-up time (`wake_up`), Bedtime.
   * **Vitals & HRV**: RMSSD Heart Rate Variability (`HRV`), Resting Heart Rate (`resting_heart_rate`), Blood Oxygen (`spo2`), Respiratory Rate (`respiratory_rate`), Skin Temperature.
@@ -68,15 +70,15 @@ This plugin supports flexible syncing pipelines for both **Android/Fitbit** and 
 ## 📦 Installation
 
 ### Option 1: Obsidian Community Plugins *(Pending Review)*
-`v1.0.0` has been prepared for the official Obsidian Community Plugins directory (currently pending store review):
+The plugin has been prepared for the official Obsidian Community Plugins directory (currently pending store review):
 1. Open **Obsidian Settings > Community plugins** (make sure Restricted mode is turned off).
 2. Click **Browse** and search for **`Health Connect & Biometrics Dashboard`**.
 3. Click **Install**, then **Enable**.
 
-### Option 2: Install v1.0.0 via BRAT *(Available Now)*
+### Option 2: Install via BRAT *(Available Now)*
 1. Install the **[BRAT (Obsidian42 - BRAT)](https://github.com/TfTHacker/obsidian42-brat)** plugin from Obsidian Community Plugins.
 2. In Obsidian Settings, go to **BRAT > Add Beta plugin**.
-3. Enter the repository URL (tracks release **`1.0.0`**):
+3. Enter the repository URL (tracks the latest GitHub release):
    ```text
    https://github.com/jare0014/obsidian-health-connect
    ```
@@ -244,17 +246,17 @@ For Apple Watch and iPhone users who prefer offline file export instead of Googl
 <details>
 <summary>🏃 <b>Garmin & Other Wearables</b></summary>
 
-* **Cloud (Recommended)**: Link **Garmin Connect** to **Android Health Connect** in the Garmin Connect mobile app settings. Your Garmin steps, heart rate, sleep, and workouts will flow into Google Health and sync directly to Obsidian with zero manual file exports.
-* **Watched Folder**: If using third-party export scripts (e.g., Python scripts or Garmin DB exporters), have them output a JSON file with `date` and biometric key/value pairs to your watched folder.
+* **Cloud REST Sync (Recommended)**: Link **Garmin Connect** to **Android Health Connect** in the Garmin Connect mobile app settings so your Garmin steps, heart rate, sleep, and workouts sync into Google Health Cloud, which this plugin reads via the Google Health v4 REST API with zero manual file exports.
+* **Watched Folder (Offline)**: If using third-party export scripts (e.g., Python scripts or Garmin DB exporters), have them output a JSON file with `date` and biometric key/value pairs to your watched folder.
 </details>
 
 ---
 
-## 🆓 Free Community Plugin vs. Roadmap / Optional Pro Companion
+## 🆓 Free Community Plugin vs. Planned Tier 2 Companion (Android APK)
 
-The core Obsidian plugin (`v1.0.0`) is **100% free and open-source (MIT)** with no paywalls, telemetry, or middleman accounts. An optional native Android companion app is on the roadmap for users who want on-device Android Health Connect SDK features that Google's cloud REST API does not expose:
+The core Obsidian plugin is **100% free and open-source (MIT)** with no paywalls, telemetry, or middleman accounts—covering **Google Health Cloud REST API sync**, **watched-folder JSON imports**, and **manual logging**. The planned **Tier 2** optional native Android companion APK adds direct on-device Android **Health Connect SDK** access for capabilities Google's cloud REST API does not expose:
 
-| Capability | Free Community Plugin (`v1.0.0`) | Planned Pro Companion (Android APK) |
+| Capability | Free Community Plugin | Planned Tier 2 Companion (Android APK) |
 | :--- | :---: | :---: |
 | **Desktop & Mobile Obsidian Support** (`isDesktopOnly: false`, `requestUrl`, `vault.adapter`) | ✅ Included | — |
 | **Google Health v4 Cloud Sync** (Sleep, HRV, Vitals, Steps, Workouts, Nutrition) | ✅ Included | — |
