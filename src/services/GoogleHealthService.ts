@@ -12,12 +12,19 @@ export interface HttpResponseLike {
     text: () => Promise<string>;
 }
 
+export interface SyncIssue {
+    metric: string;
+    status: number;
+    reason: string;
+}
+
 export const ALCOHOL_BEVERAGE_REGEX = /(?:bourbon|whiskey|whisky|beer|wine|vodka|rum|tequila|gin|cocktail|ipa|dipa|neipa|tipa|lager|ale|stout|porter|pilsner|pilsener|pilsnar|pils|bock|sour|hefeweizen|witbier|weissbier|kolsch|kölsch|tripel|dubbel|quadrupel|radler|shandy|cider|scotch|brandy|cognac|armagnac|sake|soju|mezcal|hard seltzer|seltzer|hard tea|hard lemonade|hard kombucha|malt liquor|malt beverage|prosecco|champagne|cava|sangria|cabernet|merlot|pinot|chardonnay|sauvignon|riesling|zinfandel|syrah|shiraz|mead|highball|margarita|martini|old fashioned|manhattan|paloma|mojito|daiquiri|negroni|cosmopolitan|moscow mule|liquor|spirits|booze|liqueur)/i;
 
 export class GoogleHealthService {
     private settings: HealthPluginSettings;
     private oauth: GoogleOAuthService;
     public lastApiError: string | null = null;
+    public lastSyncIssues: SyncIssue[] = [];
 
     constructor(settings: HealthPluginSettings, oauth: GoogleOAuthService) {
         this.settings = settings;
@@ -64,7 +71,7 @@ export class GoogleHealthService {
     private async fetchWithTimeout(
         url: string,
         options: { method?: string; headers?: Record<string, string>; body?: string } = {},
-        timeoutMs: number = 4000
+        timeoutMs: number = 12000
     ): Promise<HttpResponseLike | null> {
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
         try {
@@ -80,10 +87,72 @@ export class GoogleHealthService {
         }
     }
 
+    private recordSyncIssue(metric: string, status: number, detail?: string): void {
+        let reason = detail || "";
+        if (status === 0) {
+            reason = "Request timed out or network failed";
+        } else if (status === 401) {
+            reason = "Unauthorized or expired Google Health token";
+        } else if (status === 403) {
+            reason = "Missing Google Health OAuth scope permission";
+        } else if (!reason) {
+            reason = `HTTP ${status}`;
+        }
+        this.lastSyncIssues.push({ metric, status, reason });
+        this.lastApiError = `${metric}: ${reason}`;
+    }
+
+    private async fetchPaginatedDataPoints(
+        baseUrl: string,
+        headers: Record<string, string>,
+        maxPages: number = 5,
+        shouldStop?: (pagePoints: any[]) => boolean
+    ): Promise<{ ok: boolean; status: number; dataPoints: any[]; errorDetail?: string }> {
+        const dataPoints: any[] = [];
+        const seenTokens = new Set<string>();
+        let pageToken = "";
+        let pageCount = 0;
+
+        do {
+            const sep = baseUrl.includes("?") ? "&" : "?";
+            const url = pageToken
+                ? `${baseUrl}${sep}pageToken=${encodeURIComponent(pageToken)}`
+                : baseUrl;
+            const res = await this.fetchWithTimeout(url, { headers });
+            if (!res) {
+                return { ok: false, status: 0, dataPoints, errorDetail: "Request timed out or network failed" };
+            }
+            if (!res.ok) {
+                const errJson = await res.json().catch(() => null);
+                const errText = errJson?.error?.message || (await res.text().catch(() => "")) || res.statusText || "";
+                return { ok: false, status: res.status, dataPoints, errorDetail: errText.slice(0, 140) };
+            }
+            const page = await res.json().catch(() => null);
+            const pagePoints = page?.dataPoint || page?.dataPoints || page?.points || [];
+            if (Array.isArray(pagePoints) && pagePoints.length > 0) {
+                dataPoints.push(...pagePoints);
+            }
+            if (shouldStop && shouldStop(Array.isArray(pagePoints) ? pagePoints : [])) {
+                break;
+            }
+            pageToken = typeof page?.nextPageToken === "string" ? page.nextPageToken : "";
+            if (pageToken && seenTokens.has(pageToken)) {
+                break;
+            }
+            if (pageToken) seenTokens.add(pageToken);
+            pageCount++;
+        } while (pageToken && pageCount < maxPages);
+
+        return { ok: true, status: 200, dataPoints };
+    }
+
     public async fetchDailyHealth(targetDate: Date = new Date()): Promise<Record<string, any>> {
+        this.lastSyncIssues = [];
+        this.lastApiError = null;
+
         const token = await this.oauth.getAccessToken();
         if (!token) {
-            throw new Error("No active Google Health access token. Please connect or re-authorize in settings.");
+            throw new Error(this.oauth.lastAuthError || "No active Google Health access token. Please connect or re-authorize in settings.");
         }
 
         const year = targetDate.getFullYear();
@@ -92,43 +161,100 @@ export class GoogleHealthService {
         const dateStr = `${year}-${month}-${day}`;
 
         // Next day for date-based filters
-        const nextDt = new Date(targetDate.getTime() + 86400000);
+        const nextDt = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate() + 1, 12, 0, 0);
         const nextDateStr = `${nextDt.getFullYear()}-${String(nextDt.getMonth() + 1).padStart(2, '0')}-${String(nextDt.getDate()).padStart(2, '0')}`;
 
-        // Local sleep window: Yesterday noon to Today noon local time -> UTC ISO
+        // Local sleep window: Yesterday noon to Today 18:00 local time (captures late wakeups while prioritizing main sleep on dateStr)
         const startLocalSleep = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate() - 1, 12, 0, 0);
-        const endLocalSleep = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 12, 0, 0);
+        const endLocalSleep = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 18, 0, 0);
         const startIso = startLocalSleep.toISOString();
         const endIso = endLocalSleep.toISOString();
+        const sleepWindow = {
+            dateStr,
+            startMs: startLocalSleep.getTime(),
+            endMs: endLocalSleep.getTime()
+        };
 
         const headers = { Authorization: `Bearer ${token}` };
         const results: Record<string, any> = {};
 
-        try {
-            // 1. Google Health v4 Sleep Sessions
-            const sleepFilter = `sleep.interval.end_time >= "${startIso}" AND sleep.interval.end_time < "${endIso}"`;
-            const sleepUrl = `https://health.googleapis.com/v4/users/me/dataTypes/sleep/dataPoints?filter=${encodeURIComponent(sleepFilter)}`;
-            const sleepRes = await this.fetchWithTimeout(sleepUrl, { headers });
-            if (sleepRes && sleepRes.ok) {
-                const data = await sleepRes.json();
-                const sleepMetrics = this.parseSleepPayload(data);
-                Object.assign(results, sleepMetrics);
+        if (this.settings.healthSyncConfig?.sleep?.enabled !== false) {
+            try {
+                // 1. Google Health v4 Sleep Sessions (filtered + paginated, with unfiltered & :reconcile fallbacks)
+                const sleepFilter = `sleep.interval.end_time >= "${startIso}" AND sleep.interval.end_time < "${endIso}"`;
+                const sleepUrl = `https://health.googleapis.com/v4/users/me/dataTypes/sleep/dataPoints?filter=${encodeURIComponent(sleepFilter)}&pageSize=25`;
+                let sleepFetch = await this.fetchPaginatedDataPoints(sleepUrl, headers, 5);
+                let sleepMetrics = sleepFetch.ok
+                    ? this.parseSleepPayload({ dataPoints: sleepFetch.dataPoints }, sleepWindow)
+                    : {};
+
+                if (!sleepFetch.ok && sleepFetch.status !== 401 && sleepFetch.status !== 403) {
+                    const fallbackSleepUrl = `https://health.googleapis.com/v4/users/me/dataTypes/sleep/dataPoints?pageSize=25`;
+                    const fallbackFetch = await this.fetchPaginatedDataPoints(
+                        fallbackSleepUrl,
+                        headers,
+                        10,
+                        (pagePoints) => Object.keys(this.parseSleepPayload({ dataPoints: pagePoints }, sleepWindow)).length > 0
+                    );
+                    if (fallbackFetch.ok) {
+                        sleepFetch = fallbackFetch;
+                        sleepMetrics = this.parseSleepPayload({ dataPoints: fallbackFetch.dataPoints }, sleepWindow);
+                    }
+                }
+
+                if (Object.keys(sleepMetrics).length === 0 && sleepFetch.status !== 401 && sleepFetch.status !== 403) {
+                    const civilSleepFilter = `sleep.interval.civil_end_time >= "${dateStr}" AND sleep.interval.civil_end_time < "${nextDateStr}"`;
+                    const reconcileUrl = `https://health.googleapis.com/v4/users/me/dataTypes/sleep/dataPoints:reconcile?filter=${encodeURIComponent(civilSleepFilter)}&pageSize=25`;
+                    const reconcileFetch = await this.fetchPaginatedDataPoints(reconcileUrl, headers, 5);
+                    if (reconcileFetch.ok && reconcileFetch.dataPoints.length > 0) {
+                        sleepMetrics = this.parseSleepPayload({ dataPoints: reconcileFetch.dataPoints }, sleepWindow);
+                    }
+                }
+
+                if (Object.keys(sleepMetrics).length > 0) {
+                    Object.assign(results, sleepMetrics);
+                } else if (!sleepFetch.ok) {
+                    this.recordSyncIssue("sleep", sleepFetch.status, sleepFetch.errorDetail);
+                }
+            } catch (e: any) {
+                console.error("Sleep fetch error:", e);
+                this.recordSyncIssue("sleep", 0, e?.message);
             }
-        } catch (e) {
-            console.error("Sleep fetch error:", e);
         }
 
-        try {
-            // 2. Google Health v4 Daily HRV
-            const hrvUrl = `https://health.googleapis.com/v4/users/me/dataTypes/daily-heart-rate-variability/dataPoints`;
-            const hrvRes = await this.fetchWithTimeout(hrvUrl, { headers });
-            if (hrvRes && hrvRes.ok) {
-                const data = await hrvRes.json();
-                const vitalsMetrics = this.parseVitalsPayload(data, dateStr);
-                Object.assign(results, vitalsMetrics);
+        if (this.settings.healthSyncConfig?.hrv?.enabled !== false) {
+            try {
+                // 2. Google Health v4 Daily HRV (filtered by date + paginated, with unfiltered paginated fallback)
+                const hrvFilter = `daily_heart_rate_variability.date >= "${dateStr}" AND daily_heart_rate_variability.date < "${nextDateStr}"`;
+                const hrvUrl = `https://health.googleapis.com/v4/users/me/dataTypes/daily-heart-rate-variability/dataPoints?filter=${encodeURIComponent(hrvFilter)}&pageSize=100`;
+                let hrvFetch = await this.fetchPaginatedDataPoints(hrvUrl, headers, 5);
+                let vitalsMetrics = hrvFetch.ok
+                    ? this.parseVitalsPayload({ dataPoints: hrvFetch.dataPoints }, dateStr)
+                    : {};
+
+                if ((!hrvFetch.ok || Object.keys(vitalsMetrics).length === 0) && hrvFetch.status !== 401 && hrvFetch.status !== 403) {
+                    const fallbackHrvUrl = `https://health.googleapis.com/v4/users/me/dataTypes/daily-heart-rate-variability/dataPoints?pageSize=1000`;
+                    const fallbackFetch = await this.fetchPaginatedDataPoints(
+                        fallbackHrvUrl,
+                        headers,
+                        10,
+                        (pagePoints) => Object.keys(this.parseVitalsPayload({ dataPoints: pagePoints }, dateStr)).length > 0
+                    );
+                    if (fallbackFetch.ok) {
+                        hrvFetch = fallbackFetch;
+                        vitalsMetrics = this.parseVitalsPayload({ dataPoints: fallbackFetch.dataPoints }, dateStr);
+                    }
+                }
+
+                if (Object.keys(vitalsMetrics).length > 0) {
+                    Object.assign(results, vitalsMetrics);
+                } else if (!hrvFetch.ok) {
+                    this.recordSyncIssue("hrv", hrvFetch.status, hrvFetch.errorDetail);
+                }
+            } catch (e: any) {
+                console.error("Vitals fetch error:", e);
+                this.recordSyncIssue("hrv", 0, e?.message);
             }
-        } catch (e) {
-            console.error("Vitals fetch error:", e);
         }
 
         try {
@@ -193,10 +319,13 @@ export class GoogleHealthService {
                     const data = await stepsRes.json();
                     const actMetrics = this.parseActivityPayload(data, dateStr);
                     Object.assign(results, actMetrics);
+                } else if (!stepsRes || stepsRes.status === 401 || stepsRes.status === 0 || stepsRes.status >= 500 || (stepsRes.status === 403 && this.settings.healthSyncConfig?.steps?.enabled !== false)) {
+                    this.recordSyncIssue("steps", stepsRes ? stepsRes.status : 0);
                 }
             }
-        } catch (e) {
+        } catch (e: any) {
             console.error("Activity/Steps fetch error:", e);
+            this.recordSyncIssue("steps", 0, e?.message);
         }
 
         try {
@@ -211,9 +340,12 @@ export class GoogleHealthService {
                 const data = await azmRes.json();
                 const azmMetrics = this.parseActiveZoneMinutesPayload(data, dateStr);
                 Object.assign(results, azmMetrics);
+            } else if (!azmRes || azmRes.status === 401 || azmRes.status === 0 || azmRes.status >= 500) {
+                this.recordSyncIssue("active_minutes", azmRes ? azmRes.status : 0);
             }
-        } catch (e) {
+        } catch (e: any) {
             console.error("Active Zone Minutes fetch error:", e);
+            this.recordSyncIssue("active_minutes", 0, e?.message);
         }
 
         try {
@@ -228,9 +360,12 @@ export class GoogleHealthService {
                 const data = await exerciseRes.json();
                 const exMetrics = this.parseExercisePayload(data, dateStr);
                 Object.assign(results, exMetrics);
+            } else if (!exerciseRes || exerciseRes.status === 401 || exerciseRes.status === 0 || exerciseRes.status >= 500) {
+                this.recordSyncIssue("exercise", exerciseRes ? exerciseRes.status : 0);
             }
-        } catch (e) {
+        } catch (e: any) {
             console.error("Exercise session fetch error:", e);
+            this.recordSyncIssue("exercise", 0, e?.message);
         }
 
         try {
@@ -238,8 +373,12 @@ export class GoogleHealthService {
             const data = await this.fetchNutritionDataPoints(headers);
             const nutMetrics = this.parseNutritionPayload(data, dateStr);
             Object.assign(results, nutMetrics);
-        } catch (e) {
+        } catch (e: any) {
             console.error("Nutrition fetch error:", e);
+            const status = typeof e?.status === "number" ? e.status : 0;
+            if (status === 401 || status === 0 || status >= 500) {
+                this.recordSyncIssue("nutrition", status, e?.message);
+            }
         }
 
         // 6. Alcohol: Google Health v4 exposes no `alcohol-consumption` data type;
@@ -253,9 +392,12 @@ export class GoogleHealthService {
                 const data = await hydRes.json();
                 const hydMetrics = this.parseHydrationPayload(data, dateStr);
                 Object.assign(results, hydMetrics);
+            } else if (!hydRes || hydRes.status === 401 || hydRes.status === 0 || hydRes.status >= 500) {
+                this.recordSyncIssue("hydration", hydRes ? hydRes.status : 0);
             }
-        } catch (e) {
+        } catch (e: any) {
             console.error("Hydration fetch error:", e);
+            this.recordSyncIssue("hydration", 0, e?.message);
         }
 
         try {
@@ -289,7 +431,16 @@ export class GoogleHealthService {
             const url = 'https://health.googleapis.com/v4/users/me/dataTypes/nutrition-log/dataPoints?pageSize=1000' +
                 (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '');
             const response = await this.fetchWithTimeout(url, { headers });
-            if (!response?.ok) throw new Error('Could not fetch complete nutrition history.');
+            if (!response) {
+                const err: any = new Error('Could not fetch complete nutrition history.');
+                err.status = 0;
+                throw err;
+            }
+            if (!response.ok) {
+                const err: any = new Error('Could not fetch complete nutrition history.');
+                err.status = response.status;
+                throw err;
+            }
             const page = await response.json();
             dataPoints.push(...(page.dataPoints || page.dataPoint || page.points || []));
             pageToken = page.nextPageToken || '';
@@ -1487,29 +1638,109 @@ export class GoogleHealthService {
         return { deepMins, lightMins, remMins, awakeMins, awakeCount, hasStageData };
     }
 
-    private parseSleepPayload(data: any): Record<string, any> {
-        const points = data.dataPoint || data.dataPoints || data.points || [];
-        if (!points || points.length === 0) return {};
+    private getSleepEndInfo(point: any): { endMs: number; civilDate: string; endIso: string; civilTime?: { hour?: number; minute?: number } } {
+        const sleepObj = point?.sleep || point || {};
+        const interval = sleepObj.interval || point?.interval || {};
+        const endIso = String(interval.endTime || point?.endTime || "");
+        let endMs = endIso ? Date.parse(endIso) : NaN;
+        const cEnd = interval.civilEndTime;
+        let civilDate = "";
+        if (cEnd?.date?.year && cEnd?.date?.month && cEnd?.date?.day) {
+            civilDate = `${cEnd.date.year}-${String(cEnd.date.month).padStart(2, '0')}-${String(cEnd.date.day).padStart(2, '0')}`;
+            if (isNaN(endMs)) {
+                endMs = new Date(cEnd.date.year, cEnd.date.month - 1, cEnd.date.day, cEnd.time?.hour || 0, cEnd.time?.minute || 0).getTime();
+            }
+        }
+        if (!civilDate && !isNaN(endMs)) {
+            const d = new Date(endMs);
+            civilDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+        return { endMs, civilDate, endIso, civilTime: cEnd?.time };
+    }
 
-        // Sort descending by end time
-        points.sort((a: any, b: any) => {
-            const timeA = a.sleep?.interval?.endTime || a.interval?.endTime || a.endTime || "";
-            const timeB = b.sleep?.interval?.endTime || b.interval?.endTime || b.endTime || "";
-            return timeB.localeCompare(timeA);
-        });
+    private computeMinutesAsleep(sleepObj: any, stages: { deepMins: number; lightMins: number; remMins: number; awakeMins: number }): number {
+        const directMins = parseInt(String(sleepObj.summary?.minutesAsleep ?? sleepObj.minutesAsleep ?? 0), 10);
+        if (!isNaN(directMins) && directMins > 0) return directMins;
+
+        const stageTotal = stages.deepMins + stages.lightMins + stages.remMins;
+        if (stageTotal > 0) return stageTotal;
+
+        const startIso = sleepObj.interval?.startTime;
+        const endIso = sleepObj.interval?.endTime;
+        if (startIso && endIso) {
+            const diffMs = Date.parse(endIso) - Date.parse(startIso);
+            if (!isNaN(diffMs) && diffMs > 0) {
+                const netMins = Math.round(diffMs / 60000) - stages.awakeMins;
+                if (netMins > 0) return netMins;
+            }
+        }
+        return 0;
+    }
+
+    private parseSleepPayload(
+        data: any,
+        window?: { dateStr?: string; startMs?: number; endMs?: number }
+    ): Record<string, any> {
+        const rawPoints = data.dataPoint || data.dataPoints || data.points || [];
+        if (!rawPoints || rawPoints.length === 0) return {};
+
+        let points = [...rawPoints];
+        if (window) {
+            points = points.filter((p: any) => {
+                const info = this.getSleepEndInfo(p);
+                if (window.dateStr && info.civilDate === window.dateStr) return true;
+                if (!isNaN(info.endMs) && window.startMs !== undefined && window.endMs !== undefined) {
+                    return info.endMs >= window.startMs && info.endMs < window.endMs;
+                }
+                return false;
+            });
+            if (points.length === 0) return {};
+        }
+
+        if (window?.dateStr) {
+            points.sort((a: any, b: any) => {
+                const infoA = this.getSleepEndInfo(a);
+                const infoB = this.getSleepEndInfo(b);
+                const sameDateA = infoA.civilDate === window.dateStr ? 1 : 0;
+                const sameDateB = infoB.civilDate === window.dateStr ? 1 : 0;
+                if (sameDateB !== sameDateA) return sameDateB - sameDateA;
+
+                const sleepA = a.sleep || a;
+                const sleepB = b.sleep || b;
+                const minsA = this.computeMinutesAsleep(sleepA, this.extractSleepStageMetrics(sleepA));
+                const minsB = this.computeMinutesAsleep(sleepB, this.extractSleepStageMetrics(sleepB));
+                if (minsB !== minsA) return minsB - minsA;
+
+                return infoB.endIso.localeCompare(infoA.endIso);
+            });
+        } else {
+            // Sort descending by end time
+            points.sort((a: any, b: any) => {
+                const timeA = a.sleep?.interval?.endTime || a.interval?.endTime || a.endTime || "";
+                const timeB = b.sleep?.interval?.endTime || b.interval?.endTime || b.endTime || "";
+                return timeB.localeCompare(timeA);
+            });
+        }
 
         const main = points[0];
         const sleepObj = main.sleep || main;
-        const mins = parseInt(sleepObj.summary?.minutesAsleep || sleepObj.minutesAsleep || 0);
+        const stages = this.extractSleepStageMetrics(sleepObj);
+        const mins = this.computeMinutesAsleep(sleepObj, stages);
 
         if (mins > 0) {
             const sleepStr = this.formatMinutesAsHm(mins);
 
-            const wakeTimeIso = sleepObj.interval?.endTime || main.interval?.endTime || "";
+            const endInfo = this.getSleepEndInfo(main);
             let wakeStr = "";
-            if (wakeTimeIso) {
-                const wakeDate = new Date(wakeTimeIso);
-                wakeStr = `${wakeDate.getHours()}:${String(wakeDate.getMinutes()).padStart(2, '0')}`;
+            if (endInfo.endIso) {
+                const wakeDate = new Date(endInfo.endIso);
+                if (!isNaN(wakeDate.getTime())) {
+                    wakeStr = `${wakeDate.getHours()}:${String(wakeDate.getMinutes()).padStart(2, '0')}`;
+                }
+            }
+            if (!wakeStr && endInfo.civilTime && typeof endInfo.civilTime.hour === "number") {
+                const minute = typeof endInfo.civilTime.minute === "number" ? endInfo.civilTime.minute : 0;
+                wakeStr = `${endInfo.civilTime.hour}:${String(minute).padStart(2, '0')}`;
             }
 
             const targetKey = this.settings.healthSyncConfig?.sleep?.key || "Sleep_hours";
@@ -1520,8 +1751,6 @@ export class GoogleHealthService {
             if (sleepObj.sleepScore || main.sleepScore) {
                 results["Sleep_score"] = sleepObj.sleepScore || main.sleepScore;
             }
-
-            const stages = this.extractSleepStageMetrics(sleepObj);
 
             if (stages.deepMins > 0 && this.settings.healthSyncConfig?.deep_sleep?.enabled !== false) {
                 const deepKey = this.settings.healthSyncConfig?.deep_sleep?.key || "Deep_sleep";
@@ -1563,12 +1792,18 @@ export class GoogleHealthService {
             let pDateStr = "";
             if (hrvObj.date?.year && hrvObj.date?.month && hrvObj.date?.day) {
                 pDateStr = `${hrvObj.date.year}-${String(hrvObj.date.month).padStart(2, '0')}-${String(hrvObj.date.day).padStart(2, '0')}`;
+            } else {
+                const interval = hrvObj.interval || p.interval;
+                if (interval && (this.isCivilDateMatch(interval, targetDateStr) || this.isSameLocalDate(interval.startTime || "", targetDateStr))) {
+                    pDateStr = targetDateStr;
+                }
             }
 
             if (pDateStr === targetDateStr) {
-                const rawVal = hrvObj.averageHeartRateVariabilityMilliseconds ?? 
-                               hrvObj.deepSleepRootMeanSquareOfSuccessiveDifferencesMilliseconds ?? 
-                               hrvObj.dailyRmssd ?? 
+                const rawVal = hrvObj.averageHeartRateVariabilityMilliseconds ??
+                               hrvObj.deepSleepRootMeanSquareOfSuccessiveDifferencesMilliseconds ??
+                               hrvObj.hrvDailyRmssdMs ??
+                               hrvObj.dailyRmssd ??
                                hrvObj.rmssd;
                 const hrvNum = parseFloat(String(rawVal || 0));
                 if (!isNaN(hrvNum) && hrvNum > 0) {

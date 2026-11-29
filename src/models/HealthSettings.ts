@@ -354,6 +354,7 @@ export interface HealthPluginSettings {
         accessToken?: string;
         refreshToken?: string;
         expiresAt?: number;
+        grantedScopes?: string[];
     };
     dailyNotesFolder: string;
     dailyNoteTemplate?: string;

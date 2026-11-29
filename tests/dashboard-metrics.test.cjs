@@ -3258,3 +3258,311 @@ test('escapeHtml escapes XSS payloads and localhost OAuth callback escapes HTML 
         global.setTimeout = prevSetTimeout;
     }
 });
+
+test('fetchDailyHealth recovers sleep & HRV via pagination, fallbacks, and stage duration while recording sync issues', async () => {
+    const targetDate = new Date(2026, 10, 29, 12, 0, 0); // 2026-11-29
+    const requestedUrls = [];
+
+    // 1. Sleep falls back to unfiltered paginated list when filtered query returns 400, prefers main sleep on dateStr over nap,
+    //    and HRV paginates across multiple pages + supports hrvDailyRmssdMs
+    {
+        requestedUrls.length = 0;
+        const { GoogleHealthService } = loadTsModule(
+            path.join(__dirname, '../src/services/GoogleHealthService.ts'),
+            id => id === 'obsidian' ? {
+                Notice: class {},
+                requestUrl: async (req) => {
+                    const url = String(req.url);
+                    requestedUrls.push(url);
+                    if (url.includes('dataTypes/sleep/dataPoints') && url.includes('filter=')) {
+                        return { status: 400, text: 'Bad filter', json: { error: { message: 'Invalid filter' } } };
+                    }
+                    if (url.includes('dataTypes/sleep/dataPoints') && !url.includes('filter=')) {
+                        if (!url.includes('pageToken=')) {
+                            return {
+                                status: 200,
+                                json: {
+                                    dataPoints: [{
+                                        sleep: {
+                                            interval: { startTime: '2026-11-27T23:00:00-06:00', endTime: '2026-11-28T07:30:00-06:00' },
+                                            summary: { minutesAsleep: 471 }
+                                        }
+                                    }],
+                                    nextPageToken: 'sleep-p2'
+                                }
+                            };
+                        }
+                        return {
+                            status: 200,
+                            json: {
+                                dataPoints: [
+                                    // Afternoon nap on 2026-11-29 (shorter)
+                                    {
+                                        sleep: {
+                                            interval: {
+                                                startTime: '2026-11-29T14:00:00-06:00',
+                                                endTime: '2026-11-29T14:35:00-06:00',
+                                                civilEndTime: { date: { year: 2026, month: 11, day: 29 }, time: { hour: 14, minute: 35 } }
+                                            },
+                                            summary: { minutesAsleep: 35 }
+                                        }
+                                    },
+                                    // Main overnight sleep ending on 2026-11-29 (no summary.minutesAsleep -> derived from stagesSummary)
+                                    {
+                                        sleep: {
+                                            interval: {
+                                                startTime: '2026-11-28T23:30:00-06:00',
+                                                endTime: '2026-11-29T07:20:00-06:00',
+                                                civilEndTime: { date: { year: 2026, month: 11, day: 29 }, time: { hour: 7, minute: 20 } }
+                                            },
+                                            summary: {
+                                                stagesSummary: [
+                                                    { type: 'DEEP', minutes: 42 },
+                                                    { type: 'LIGHT', minutes: 280 },
+                                                    { type: 'REM', minutes: 95 },
+                                                    { type: 'AWAKE', minutes: 18 }
+                                                ]
+                                            }
+                                        }
+                                    }
+                                ]
+                            }
+                        };
+                    }
+                    if (url.includes('daily-heart-rate-variability/dataPoints') && url.includes('filter=')) {
+                        return { status: 200, json: { dataPoints: [] } };
+                    }
+                    if (url.includes('daily-heart-rate-variability/dataPoints') && !url.includes('filter=')) {
+                        if (!url.includes('pageToken=')) {
+                            return {
+                                status: 200,
+                                json: {
+                                    dataPoints: [{ dailyHeartRateVariability: { date: { year: 2026, month: 11, day: 28 }, averageHeartRateVariabilityMilliseconds: 47 } }],
+                                    nextPageToken: 'hrv-p2'
+                                }
+                            };
+                        }
+                        return {
+                            status: 200,
+                            json: {
+                                dataPoints: [{ dailyHeartRateVariability: { date: { year: 2026, month: 11, day: 29 }, hrvDailyRmssdMs: 53.4 } }]
+                            }
+                        };
+                    }
+                    return { status: 200, json: { dataPoints: [] } };
+                }
+            } : {}
+        );
+
+        const svc = new GoogleHealthService({ healthSyncConfig: {} }, { getAccessToken: async () => 'tok' });
+        const res = await svc.fetchDailyHealth(targetDate);
+        assert.equal(res.Sleep_hours, '6:57'); // 42 + 280 + 95 = 417 mins = 6:57
+        assert.equal(res.Deep_sleep, '0:42');
+        assert.equal(res.wake_up, '7:20');
+        assert.equal(res.HRV, 53);
+        assert.deepEqual(svc.lastSyncIssues, []);
+    }
+
+    // 2. Sleep falls back to dataPoints:reconcile when primary dataPoints returns empty 200
+    {
+        const { GoogleHealthService } = loadTsModule(
+            path.join(__dirname, '../src/services/GoogleHealthService.ts'),
+            id => id === 'obsidian' ? {
+                Notice: class {},
+                requestUrl: async (req) => {
+                    const url = String(req.url);
+                    if (url.includes('sleep/dataPoints:reconcile')) {
+                        return {
+                            status: 200,
+                            json: {
+                                dataPoints: [{
+                                    sleep: {
+                                        interval: { civilEndTime: { date: { year: 2026, month: 11, day: 29 }, time: { hour: 6, minute: 45 } } },
+                                        summary: { minutesAsleep: 400, deepSleepMinutes: 50 }
+                                    }
+                                }]
+                            }
+                        };
+                    }
+                    return { status: 200, json: { dataPoints: [] } };
+                }
+            } : {}
+        );
+
+        const svc = new GoogleHealthService({ healthSyncConfig: {} }, { getAccessToken: async () => 'tok' });
+        const res = await svc.fetchDailyHealth(targetDate);
+        assert.equal(res.Sleep_hours, '6:40');
+        assert.equal(res.Deep_sleep, '0:50');
+        assert.equal(res.wake_up, '6:45');
+        assert.deepEqual(svc.lastSyncIssues, []);
+    }
+
+    // 3. Sleep 403 and HRV network/timeout failures are recorded in lastSyncIssues
+    {
+        const { GoogleHealthService } = loadTsModule(
+            path.join(__dirname, '../src/services/GoogleHealthService.ts'),
+            id => id === 'obsidian' ? {
+                Notice: class {},
+                requestUrl: async (req) => {
+                    const url = String(req.url);
+                    if (url.includes('dataTypes/sleep/dataPoints')) {
+                        return { status: 403, text: 'Insufficient scope', json: { error: { message: 'ACCESS_TOKEN_SCOPE_INSUFFICIENT' } } };
+                    }
+                    if (url.includes('daily-heart-rate-variability/dataPoints')) {
+                        throw new Error('Network offline');
+                    }
+                    return { status: 200, json: { dataPoints: [] } };
+                }
+            } : {}
+        );
+
+        const svc = new GoogleHealthService({ healthSyncConfig: {} }, { getAccessToken: async () => 'tok' });
+        const res = await svc.fetchDailyHealth(targetDate);
+        assert.equal(res.Sleep_hours, undefined);
+        assert.equal(res.HRV, undefined);
+        assert.equal(svc.lastSyncIssues.length, 2);
+        assert.equal(svc.lastSyncIssues[0].metric, 'sleep');
+        assert.equal(svc.lastSyncIssues[0].status, 403);
+        assert.equal(svc.lastSyncIssues[1].metric, 'hrv');
+        assert.equal(svc.lastSyncIssues[1].status, 0);
+    }
+});
+
+test('HealthConnectPlugin.syncDateHealth reports accurate notices on missing device auth, partial cloud errors, empty data, and full sleep/HRV sync', async () => {
+    const createHarness = () => {
+        const notices = [];
+        const writeCalls = [];
+        const reconcileCalls = [];
+
+        class MockPlugin {
+            constructor(app, manifest) { this.app = app; this.manifest = manifest; }
+            addRibbonIcon() {}
+            addCommand() {}
+            registerEvent() {}
+            registerInterval() {}
+            registerMarkdownCodeBlockProcessor() {}
+            addSettingTab() {}
+            registerObsidianProtocolHandler() {}
+            async loadData() { return {}; }
+            async saveData() {}
+        }
+        const mockObsidian = {
+            Plugin: MockPlugin,
+            Modal: class {},
+            Notice: class { constructor(msg) { notices.push(msg); } },
+            TFile: class {},
+            PluginSettingTab: class {},
+            Setting: class {},
+            Platform: { isDesktop: false, isDesktopApp: false, isMobile: true, isMobileApp: true, isAndroidApp: true },
+            normalizePath: p => p,
+            requestUrl: async () => ({ status: 200, json: {} })
+        };
+
+        const { default: HealthConnectPlugin } = loadTsModule(
+            path.join(__dirname, '../src/main.ts'),
+            id => id === 'obsidian' ? mockObsidian : {}
+        );
+
+        const app = {
+            workspace: { getActiveFile: () => null },
+            vault: { getName: () => 'TestVault', on: () => ({}), getMarkdownFiles: () => [] }
+        };
+        const plugin = new HealthConnectPlugin(app, { id: 'health-connect-readiness' });
+        plugin.settings = {
+            clientId: 'configured-client-id',
+            enableBidirectionalWorkouts: true,
+            enableBidirectionalMindfulness: false,
+            healthSyncConfig: {
+                sleep: { enabled: true, destination: 'frontmatter', key: 'Sleep_hours' },
+                hrv: { enabled: true, destination: 'frontmatter', key: 'HRV' },
+                exercise: { enabled: true, destination: 'frontmatter', key: 'workout' }
+            }
+        };
+        plugin.noteWriter = {
+            writeData: async (dateStr, data, showNotice, options) => {
+                writeCalls.push({ dateStr, data, showNotice, options });
+                return true;
+            },
+            getOrCreateDailyNote: async (dateStr) => ({ basename: dateStr })
+        };
+        plugin.workoutSyncService = {
+            reconcileWorkouts: async (file, opts) => {
+                reconcileCalls.push({ file, opts });
+                return {};
+            }
+        };
+        return { plugin, notices, writeCalls, reconcileCalls };
+    };
+
+    // 1. Secondary mobile device missing local Keychain secrets (isConnected() === false) must NOT say "Successfully synced"
+    {
+        const { plugin, notices, writeCalls, reconcileCalls } = createHarness();
+        plugin.oauthService = { isConnected: () => false, lastAuthError: '' };
+        plugin.healthService = { lastSyncIssues: [] };
+
+        await plugin.syncDateHealth('2026-11-29', false);
+        assert.equal(writeCalls[0].showNotice, false);
+        assert.equal(reconcileCalls[0].opts.pushToCloud, false);
+        assert.equal(notices.some(n => /Successfully synced/i.test(n)), false);
+        assert.ok(notices.some(n => /not authorized on this device/i.test(n)));
+    }
+
+    // 2. Token refresh failure surfaces lastAuthError instead of fake success
+    {
+        const { plugin, notices } = createHarness();
+        plugin.oauthService = {
+            isConnected: () => true,
+            getAccessToken: async () => '',
+            lastAuthError: 'invalid_grant: Token expired'
+        };
+        plugin.healthService = { lastSyncIssues: [] };
+
+        await plugin.syncDateHealth('2026-11-29', false);
+        assert.equal(notices.some(n => /Successfully synced/i.test(n)), false);
+        assert.ok(notices.some(n => n.includes('invalid_grant: Token expired')));
+    }
+
+    // 3. Partial sync where sleep/HRV failed (403/timeout) while steps succeeded warns instead of fake green success
+    {
+        const { plugin, notices } = createHarness();
+        plugin.oauthService = { isConnected: () => true, getAccessToken: async () => 'tok', lastAuthError: '' };
+        plugin.healthService = {
+            lastSyncIssues: [
+                { metric: 'sleep', status: 403, reason: 'Missing scope' },
+                { metric: 'hrv', status: 0, reason: 'Timeout' }
+            ],
+            fetchDailyHealth: async () => ({ steps: 1464 })
+        };
+
+        await plugin.syncDateHealth('2026-11-29', false);
+        assert.equal(notices.some(n => /Successfully synced/i.test(n)), false);
+        assert.ok(notices.some(n => /Partial sync/i.test(n) && n.includes('sleep (HTTP 403)') && n.includes('hrv (timeout/network)')));
+    }
+
+    // 4. Clean 200 empty cloud response reports no biometrics found instead of green success
+    {
+        const { plugin, notices } = createHarness();
+        plugin.oauthService = { isConnected: () => true, getAccessToken: async () => 'tok', lastAuthError: '' };
+        plugin.healthService = {
+            lastSyncIssues: [],
+            fetchDailyHealth: async () => ({})
+        };
+
+        await plugin.syncDateHealth('2026-11-29', false);
+        assert.equal(notices.some(n => /Successfully synced/i.test(n)), false);
+        assert.ok(notices.some(n => /No Google Health biometrics found/i.test(n)));
+    }
+
+    // 5. Full sleep + HRV sync reports green success
+    {
+        const { plugin, notices } = createHarness();
+        plugin.oauthService = { isConnected: () => true, getAccessToken: async () => 'tok', lastAuthError: '' };
+        plugin.healthService = {
+            lastSyncIssues: [],
+            fetchDailyHealth: async () => ({ Sleep_hours: '7:51', Deep_sleep: '0:27', wake_up: '7:30', HRV: 47 })
+        };
+
+        await plugin.syncDateHealth('2026-11-29', false);
+        assert.ok(notices.some(n => /Successfully synced health data to 2026-11-29\.md 🟢/.test(n)));
+    }
+});

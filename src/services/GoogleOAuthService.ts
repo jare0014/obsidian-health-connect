@@ -244,14 +244,21 @@ export class GoogleOAuthService {
             });
 
             let res: any;
+            let timeoutId: ReturnType<typeof setTimeout> | undefined;
             try {
-                res = await requestUrl({
-                    url: "https://oauth2.googleapis.com/token",
-                    method: "POST",
-                    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-                    body: body.toString(),
-                    throw: false
+                const timeoutPromise = new Promise<never>((_, reject) => {
+                    timeoutId = setTimeout(() => reject(new Error("Token refresh timed out after 12000ms")), 12000);
                 });
+                res = await Promise.race([
+                    requestUrl({
+                        url: "https://oauth2.googleapis.com/token",
+                        method: "POST",
+                        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                        body: body.toString(),
+                        throw: false
+                    }),
+                    timeoutPromise
+                ]);
             } catch (err: any) {
                 console.error("[Health Connect] Token refresh HTTP error:", err);
                 const errRes = err?.response || err;
@@ -260,6 +267,8 @@ export class GoogleOAuthService {
                     : (err?.message ? `Token refresh request failed: ${err.message}` : "Token refresh request failed");
                 this.lastAuthError = this.sanitizeErrorText(parsedMsg, [clientSecret, refreshToken]);
                 return "";
+            } finally {
+                if (timeoutId !== undefined) clearTimeout(timeoutId);
             }
 
             if (!res || res.status !== 200) {
@@ -276,6 +285,9 @@ export class GoogleOAuthService {
             if (!this.settings.tokens) this.settings.tokens = {};
             this.settings.tokens.accessToken = data.access_token;
             this.settings.tokens.expiresAt = Date.now() + ((data.expires_in || 3600) * 1000);
+            if (typeof data.scope === "string" && data.scope.trim()) {
+                this.settings.tokens.grantedScopes = data.scope.trim().split(/\s+/);
+            }
             if (data.refresh_token) {
                 this.settings.tokens.refreshToken = data.refresh_token;
                 await this.setSecret(LEGACY_SECRET_KEYS.refreshToken, data.refresh_token);
@@ -411,7 +423,10 @@ export class GoogleOAuthService {
         this.settings.tokens = {
             accessToken: data.access_token,
             refreshToken: data.refresh_token || this.settings.tokens?.refreshToken || "",
-            expiresAt: Date.now() + (data.expires_in * 1000)
+            expiresAt: Date.now() + (data.expires_in * 1000),
+            grantedScopes: typeof data.scope === "string" && data.scope.trim()
+                ? data.scope.trim().split(/\s+/)
+                : this.settings.tokens?.grantedScopes
         };
 
         if (this.settings.tokens.refreshToken) {

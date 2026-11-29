@@ -1,7 +1,7 @@
 import { Plugin, Notice, TFile, ObsidianProtocolData, Platform } from "obsidian";
 import { HealthPluginSettings, DEFAULT_SETTINGS, BIOMETRIC_CATALOG } from "./models/HealthSettings";
 import { GoogleOAuthService, LEGACY_SECRET_KEYS, getVaultSecretKey } from "./services/GoogleOAuthService";
-import { GoogleHealthService } from "./services/GoogleHealthService";
+import { GoogleHealthService, SyncIssue } from "./services/GoogleHealthService";
 import { DailyNoteWriter } from "./services/DailyNoteWriter";
 import { MetaBindService } from "./services/MetaBindService";
 import { AppleHealthIngestService } from "./services/AppleHealthIngestService";
@@ -345,10 +345,19 @@ export default class HealthConnectPlugin extends Plugin {
 
     async syncDateHealth(dateStr: string, silent: boolean = false): Promise<void> {
         let data: Record<string, any> = {};
+        let cloudAuthOk = false;
+        let cloudAuthError = "";
+        let cloudFetchError = "";
+        let cloudIssues: SyncIssue[] = [];
 
-        if (this.oauthService.isConnected()) {
+        if (!this.oauthService.isConnected()) {
+            cloudAuthError = this.settings.clientId?.trim()
+                ? "Google Health is not authorized on this device (credentials/tokens missing from local Keychain). Open Settings → Re-authorize Google."
+                : "Google Health is not connected. Open Settings to connect your Google account.";
+        } else {
             const token = await this.oauthService.getAccessToken();
             if (token) {
+                cloudAuthOk = true;
                 if (!silent) new Notice(`Fetching Google Health v4 biometrics for ${dateStr}... ⏳`);
                 const [year, month, day] = dateStr.split('-').map(Number);
                 const targetDateObj = new Date(year, month - 1, day, 12, 0, 0);
@@ -358,20 +367,25 @@ export default class HealthConnectPlugin extends Plugin {
                     if (fetched && Object.keys(fetched).length > 0) {
                         data = fetched;
                     }
+                    if (Array.isArray(this.healthService.lastSyncIssues)) {
+                        cloudIssues = [...this.healthService.lastSyncIssues];
+                    }
                 } catch (e: any) {
                     console.error(`Health sync error for ${dateStr}:`, e);
-                    if (!silent) new Notice("Health sync error: " + e.message);
+                    cloudFetchError = e?.message || String(e);
                 }
-            } else if (!silent) {
-                new Notice("Google Health session expired. Re-evaluating local and calculated metrics...");
+            } else {
+                const detail = this.oauthService.lastAuthError ? ` (${this.oauthService.lastAuthError})` : "";
+                cloudAuthError = `Google Health authentication failed${detail}. Re-authorize in Settings.`;
             }
         }
 
+        let writeOk = false;
         try {
             // The reconciliation pass owns the default workout field when enabled.
             const deferWorkouts = this.settings.enableBidirectionalWorkouts &&
                 (this.settings.healthSyncConfig?.exercise?.key || "workout") === "workout";
-            await this.noteWriter.writeData(dateStr, data, !silent, { deferWorkouts });
+            writeOk = await this.noteWriter.writeData(dateStr, data, false, { deferWorkouts });
 
             // Reconcile workouts bidirectionally if enabled
             if (this.settings.enableBidirectionalWorkouts || this.settings.enableBidirectionalMindfulness) {
@@ -380,13 +394,68 @@ export default class HealthConnectPlugin extends Plugin {
                     ? activeFile
                     : await this.noteWriter.getOrCreateDailyNote(dateStr);
                 if (noteFile) {
-                    await this.workoutSyncService.reconcileWorkouts(noteFile, { pushToCloud: true, showNotice: false });
+                    await this.workoutSyncService.reconcileWorkouts(noteFile, { pushToCloud: cloudAuthOk, showNotice: false });
                 }
             }
         } catch (e: any) {
             console.error(`Health sync error for ${dateStr}:`, e);
-            if (!silent) new Notice("Health sync error: " + e.message);
+            if (!silent) new Notice(`[Health Connect] Health sync error: ${e?.message || e}`, 8000);
+            return;
         }
+
+        if (silent) return;
+
+        if (!writeOk) {
+            new Notice(`[Health Connect] Failed to update daily note for ${dateStr}.`, 8000);
+            return;
+        }
+
+        if (!cloudAuthOk) {
+            new Notice(`[Health Connect] ⚠️ ${cloudAuthError} (local metrics updated)`, 8000);
+            return;
+        }
+
+        if (cloudFetchError) {
+            new Notice(`[Health Connect] ⚠️ Health sync error for ${dateStr}: ${cloudFetchError}`, 8000);
+            return;
+        }
+
+        const syncedKeys = Object.keys(data);
+        if (cloudIssues.length > 0) {
+            const failedSummary = cloudIssues
+                .map(i => `${i.metric} (${i.status === 0 ? "timeout/network" : `HTTP ${i.status}`})`)
+                .join(", ");
+            if (syncedKeys.length > 0) {
+                new Notice(`[Health Connect] ⚠️ Partial sync to ${dateStr}.md — failed: ${failedSummary}`, 8000);
+            } else {
+                new Notice(`[Health Connect] ⚠️ Google Health sync failed for ${dateStr}: ${failedSummary}`, 8000);
+            }
+            return;
+        }
+
+        if (syncedKeys.length === 0) {
+            new Notice(`[Health Connect] No Google Health biometrics found for ${dateStr} yet (local metrics updated).`, 6000);
+            return;
+        }
+
+        const missingCore: string[] = [];
+        const sleepEnabled = this.settings.healthSyncConfig?.sleep?.enabled !== false;
+        const sleepKey = this.settings.healthSyncConfig?.sleep?.key || "Sleep_hours";
+        if (sleepEnabled && data[sleepKey] === undefined) {
+            missingCore.push("Sleep");
+        }
+        const hrvEnabled = this.settings.healthSyncConfig?.hrv?.enabled !== false;
+        const hrvKey = this.settings.healthSyncConfig?.hrv?.key || "HRV";
+        if (hrvEnabled && data[hrvKey] === undefined) {
+            missingCore.push("HRV");
+        }
+
+        if (missingCore.length > 0) {
+            new Notice(`[Health Connect] Synced ${syncedKeys.join(", ")} to ${dateStr}.md (no ${missingCore.join("/")} in Google Health yet)`, 7000);
+            return;
+        }
+
+        new Notice(`[Health Connect] Successfully synced health data to ${dateStr}.md 🟢`);
     }
 
     public async reconcileWorkouts(dateStr?: string): Promise<void> {
