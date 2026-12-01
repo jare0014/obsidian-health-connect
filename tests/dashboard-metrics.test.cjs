@@ -1998,6 +1998,8 @@ test('GoogleOAuthService mobile fallback parses redirect URLs/codes and opens mo
     const oauth = new GoogleOAuthService({}, settings, async () => { savedCount++; });
 
     assert.deepEqual(oauth.extractAuthCodeFromInput('http://localhost:8092/?code=4/0Axyz&scope=test'), { code: '4/0Axyz' });
+    assert.deepEqual(oauth.extractAuthCodeFromInput('localhost:8092/?code=4%2F0Axyz&scope=test'), { code: '4/0Axyz' });
+    assert.deepEqual(oauth.extractAuthCodeFromInput('4%2F0Axyz'), { code: '4/0Axyz' });
     assert.deepEqual(oauth.extractAuthCodeFromInput('?code=abc123'), { code: 'abc123' });
     assert.deepEqual(oauth.extractAuthCodeFromInput('raw-code-789'), { code: 'raw-code-789' });
     assert.deepEqual(oauth.extractAuthCodeFromInput('http://localhost:8092/?error=access_denied'), { error: 'access_denied' });

@@ -363,12 +363,21 @@ export class GoogleOAuthService {
         }
 
         if (trimmed.startsWith("?") || trimmed.includes("code=") || trimmed.includes("error=")) {
-            const query = trimmed.startsWith("?") ? trimmed.slice(1) : trimmed;
+            const qIdx = trimmed.indexOf("?");
+            const query = qIdx >= 0 ? trimmed.slice(qIdx + 1) : trimmed;
             const params = new URLSearchParams(query);
             const error = params.get("error");
             if (error) return { error };
             const code = params.get("code");
             if (code) return { code: code.trim() };
+        }
+
+        if (trimmed.includes("%")) {
+            try {
+                return { code: decodeURIComponent(trimmed) };
+            } catch {
+                // fall through
+            }
         }
 
         return { code: trimmed };
