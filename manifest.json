@@ -1,6 +1,6 @@
 {
   "id": "health-connect-readiness",
-  "name": "Health Connect & Biometrics Dashboard",
+  "name": "Health Connect and Biometrics Dashboard",
   "version": "1.0.1",
   "minAppVersion": "0.15.0",
   "description": "Seamlessly sync sleep, HRV, workouts, and nutrition from Google Health, Fitbit, and Apple Health into daily notes and render an instant visual dashboard.",
