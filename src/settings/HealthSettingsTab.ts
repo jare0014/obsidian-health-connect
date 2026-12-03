@@ -27,7 +27,7 @@ export class HealthSettingsTab extends PluginSettingTab {
         const { containerEl } = this;
         containerEl.empty();
 
-        new Setting(containerEl).setName("Health Connect & Dashboard Settings").setHeading();
+        new Setting(containerEl).setName("Health Connect Overview").setHeading();
 
         // Sponsor Banner
         const sponsorCard = containerEl.createDiv({ cls: "health-sponsor-card" });
@@ -46,7 +46,7 @@ export class HealthSettingsTab extends PluginSettingTab {
         // ==========================================
         // SECTION: 📊 Dashboard Settings & Display Config
         // ==========================================
-        new Setting(containerEl).setName("📊 Dashboard Settings & Display Config").setHeading();
+        new Setting(containerEl).setName("📊 Dashboard Display & Layout").setHeading();
 
         // Codeblock instructions & Live Preview Box
         const codeblockCard = containerEl.createDiv({ cls: "health-codeblock-card" });
