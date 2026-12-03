@@ -101,29 +101,32 @@ export class HealthHubModal extends Modal {
 
         // 1. Primary Tabs Navigation
         const primaryTabHeader = contentEl.createDiv({ cls: "health-primary-tab-header" });
-        primaryTabHeader.style.display = "flex";
-        primaryTabHeader.style.gap = "15px";
-        primaryTabHeader.style.marginBottom = "10px";
-        primaryTabHeader.style.borderBottom = "1px solid var(--background-modifier-border)";
-        primaryTabHeader.style.paddingBottom = "8px";
+        primaryTabHeader.setCssStyles({
+            display: "flex",
+            gap: "15px",
+            marginBottom: "10px",
+            borderBottom: "1px solid var(--background-modifier-border)",
+            paddingBottom: "8px"
+        });
 
         const tabLog = primaryTabHeader.createSpan({ text: "Add to Log 📝" });
         const tabHistory = primaryTabHeader.createSpan({ text: "View History 🕒" });
         const tabRegistry = primaryTabHeader.createSpan({ text: "Manage Registry ⚙️" });
 
         [tabLog, tabHistory, tabRegistry].forEach(t => {
-            t.style.cursor = "pointer";
-            t.style.fontSize = "1.05em";
+            t.setCssStyles({ cursor: "pointer", fontSize: "1.05em" });
         });
 
         // 2. Category Switcher (Pill Selector)
         const categoryBar = contentEl.createDiv({ cls: "health-category-bar" });
-        categoryBar.style.display = "flex";
-        categoryBar.style.gap = "8px";
-        categoryBar.style.marginBottom = "15px";
-        categoryBar.style.padding = "4px";
-        categoryBar.style.background = "var(--background-secondary)";
-        categoryBar.style.borderRadius = "8px";
+        categoryBar.setCssStyles({
+            display: "flex",
+            gap: "8px",
+            marginBottom: "15px",
+            padding: "4px",
+            background: "var(--background-secondary)",
+            borderRadius: "8px"
+        });
 
         const catNutrition = categoryBar.createDiv({ text: "🥗 Nutrition & Drinks", cls: "health-cat-pill" });
         const catWorkout = categoryBar.createDiv({ text: "🏋️ Workout / Exercise", cls: "health-cat-pill" });
@@ -139,18 +142,24 @@ export class HealthHubModal extends Modal {
 
         const updateCategoryStyles = () => {
             Object.entries(catMap).forEach(([k, el]) => {
-                el.style.cursor = "pointer";
-                el.style.padding = "6px 12px";
-                el.style.borderRadius = "6px";
-                el.style.fontSize = "0.9em";
+                el.setCssStyles({
+                    cursor: "pointer",
+                    padding: "6px 12px",
+                    borderRadius: "6px",
+                    fontSize: "0.9em"
+                });
                 if (k === this.activeCategory) {
-                    el.style.background = "var(--interactive-accent)";
-                    el.style.color = "var(--text-on-accent)";
-                    el.style.fontWeight = "bold";
+                    el.setCssStyles({
+                        background: "var(--interactive-accent)",
+                        color: "var(--text-on-accent)",
+                        fontWeight: "bold"
+                    });
                 } else {
-                    el.style.background = "transparent";
-                    el.style.color = "var(--text-muted)";
-                    el.style.fontWeight = "normal";
+                    el.setCssStyles({
+                        background: "transparent",
+                        color: "var(--text-muted)",
+                        fontWeight: "normal"
+                    });
                 }
             });
         };
@@ -170,13 +179,17 @@ export class HealthHubModal extends Modal {
             ];
             tabs.forEach(t => {
                 if (t.id === this.activeTab) {
-                    t.el.style.color = "var(--text-accent)";
-                    t.el.style.fontWeight = "bold";
-                    t.el.style.borderBottom = "2px solid var(--text-accent)";
+                    t.el.setCssStyles({
+                        color: "var(--text-accent)",
+                        fontWeight: "bold",
+                        borderBottom: "2px solid var(--text-accent)"
+                    });
                 } else {
-                    t.el.style.color = "var(--text-muted)";
-                    t.el.style.fontWeight = "normal";
-                    t.el.style.borderBottom = "none";
+                    t.el.setCssStyles({
+                        color: "var(--text-muted)",
+                        fontWeight: "normal",
+                        borderBottom: "none"
+                    });
                 }
             });
         };
@@ -273,10 +286,12 @@ export class HealthHubModal extends Modal {
             );
 
         const summaryEl = container.createDiv({ cls: "health-food-summary-box" });
-        summaryEl.style.display = "flex";
-        summaryEl.style.flexWrap = "wrap";
-        summaryEl.style.gap = "8px";
-        summaryEl.style.margin = "12px 0";
+        summaryEl.setCssStyles({
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "8px",
+            margin: "12px 0"
+        });
 
         const updateSummary = () => {
             summaryEl.empty();
@@ -290,10 +305,12 @@ export class HealthHubModal extends Modal {
             if (cur.alcoholMg) pills.push(`🍸 Alcohol: ${Math.round((cur.alcoholMg * this.logAmount) / 1000)} g`);
             pills.forEach(p => {
                 const pill = summaryEl.createDiv({ text: p });
-                pill.style.background = "var(--background-secondary)";
-                pill.style.padding = "4px 8px";
-                pill.style.borderRadius = "4px";
-                pill.style.fontSize = "0.85em";
+                pill.setCssStyles({
+                    background: "var(--background-secondary)",
+                    padding: "4px 8px",
+                    borderRadius: "4px",
+                    fontSize: "0.85em"
+                });
             });
         };
         updateSummary();
@@ -398,12 +415,12 @@ export class HealthHubModal extends Modal {
                 .setValue(this.workoutStartTimePreset)
                 .onChange((val: any) => {
                     this.workoutStartTimePreset = val;
-                    customTimeRow.style.display = val === 'custom' ? 'block' : 'none';
+                    customTimeRow.setCssStyles({ display: val === 'custom' ? 'block' : 'none' });
                 })
             );
 
         const customTimeRow = container.createDiv();
-        customTimeRow.style.display = this.workoutStartTimePreset === 'custom' ? 'block' : 'none';
+        customTimeRow.setCssStyles({ display: this.workoutStartTimePreset === 'custom' ? 'block' : 'none' });
         new Setting(customTimeRow)
             .setName("Custom Start Time (HH:MM)")
             .addText(t => t.setValue(this.workoutCustomTime).onChange(v => this.workoutCustomTime = v.trim()));
@@ -503,12 +520,12 @@ export class HealthHubModal extends Modal {
                 .setValue(this.mindfulnessStartTimePreset)
                 .onChange((val: any) => {
                     this.mindfulnessStartTimePreset = val;
-                    customTimeRow.style.display = val === 'custom' ? 'block' : 'none';
+                    customTimeRow.setCssStyles({ display: val === 'custom' ? 'block' : 'none' });
                 })
             );
 
         const customTimeRow = container.createDiv();
-        customTimeRow.style.display = this.mindfulnessStartTimePreset === 'custom' ? 'block' : 'none';
+        customTimeRow.setCssStyles({ display: this.mindfulnessStartTimePreset === 'custom' ? 'block' : 'none' });
         new Setting(customTimeRow)
             .setName("Custom Start Time (HH:MM)")
             .addText(t => t.setValue(this.mindfulnessCustomTime).onChange(v => this.mindfulnessCustomTime = v.trim()));
@@ -633,12 +650,14 @@ export class HealthHubModal extends Modal {
             });
 
         const noticeBox = container.createDiv();
-        noticeBox.style.margin = "10px 0";
-        noticeBox.style.padding = "8px 12px";
-        noticeBox.style.background = "var(--background-secondary)";
-        noticeBox.style.borderRadius = "6px";
-        noticeBox.style.fontSize = "0.85em";
-        noticeBox.style.color = "var(--text-muted)";
+        noticeBox.setCssStyles({
+            margin: "10px 0",
+            padding: "8px 12px",
+            background: "var(--background-secondary)",
+            borderRadius: "6px",
+            fontSize: "0.85em",
+            color: "var(--text-muted)"
+        });
         noticeBox.createSpan({ text: "ℹ️ " });
         noticeBox.createEl("b", { text: "Cloud Note:" });
         noticeBox.appendText(" Google Health v4 REST API restricts cloud sleep writes to device sensors. Sleep and readiness stats are pre-loaded from and saved directly into your Obsidian daily note frontmatter.");
@@ -693,9 +712,11 @@ export class HealthHubModal extends Modal {
             );
 
         const listContainer = container.createDiv({ cls: "health-history-list-container" });
-        listContainer.style.maxHeight = "400px";
-        listContainer.style.overflowY = "auto";
-        listContainer.style.marginTop = "10px";
+        listContainer.setCssStyles({
+            maxHeight: "400px",
+            overflowY: "auto",
+            marginTop: "10px"
+        });
 
         const loading = listContainer.createEl("p", { text: `Fetching ${this.activeCategory} history from Google Health... ⏳` });
 
@@ -838,7 +859,7 @@ export class HealthHubModal extends Modal {
                 text: "🧘 Mindfulness is tracked directly in Obsidian Daily Note frontmatter (decoupled from Google Health).",
                 cls: "setting-item-description"
             });
-            headerInfo.style.marginBottom = "8px";
+            headerInfo.setCssStyles({ marginBottom: "8px" });
 
             if (mindRecords.length === 0) {
                 listContainer.createEl("p", { text: `No mindfulness minutes found in daily notes for the last ${this.historyDays} days.` });

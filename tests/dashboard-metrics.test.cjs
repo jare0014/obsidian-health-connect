@@ -185,6 +185,7 @@ function createMockElement(tagName = 'div', cls = '') {
         removeClass: (c) => classes.delete(c),
         hasClass: (c) => classes.has(c),
         setAttribute: (k, v) => { attrs[k] = v; },
+        setCssStyles: (s) => { Object.assign(style, s); },
         createDiv: (opts = {}) => {
             const child = createMockElement('div', opts.cls || '');
             if (opts.text) child.textContent = opts.text;
@@ -2074,6 +2075,7 @@ test('HealthSettingsTab renders dynamic unmapped dropdown and disabled empty sta
         node.appendText = (t) => { node.textContent += t; };
         node.setText = (t) => { node.textContent = t; };
         node.setAttr = (k, v) => { node.attrs[k] = v; };
+        node.setCssStyles = (s) => { Object.assign(node.style, s); };
         node.addEventListener = () => {};
         node.removeEventListener = () => {};
         const origCreateEl = node.createEl;
@@ -2102,6 +2104,7 @@ test('HealthSettingsTab renders dynamic unmapped dropdown and disabled empty sta
         setName() { return this; }
         setDesc() { return this; }
         setClass() { return this; }
+        setHeading() { return this; }
         addText(fn) { fn({ inputEl: makeNode('input'), setPlaceholder() { return this; }, setValue() { return this; }, onChange() { return this; } }); return this; }
         addTextArea(fn) { fn({ inputEl: makeNode('textarea'), setPlaceholder() { return this; }, setValue() { return this; }, onChange() { return this; } }); return this; }
         addDropdown(fn) { fn({ addOption() { return this; }, setValue() { return this; }, onChange() { return this; } }); return this; }
@@ -2790,6 +2793,7 @@ test('HealthSettingsTab shows ownership warning banner, supports takeover, and w
         node.appendText = (t) => { node.textContent += t; };
         node.setText = (t) => { node.textContent = t; };
         node.setAttr = (k, v) => { node.attrs[k] = v; };
+        node.setCssStyles = (s) => { Object.assign(node.style, s); };
         node.addEventListener = () => {};
         node.removeEventListener = () => {};
         node.createEl = (t, o = {}) => {
@@ -2822,6 +2826,7 @@ test('HealthSettingsTab shows ownership warning banner, supports takeover, and w
         setName(n) { this.name = n; return this; }
         setDesc(d) { this.desc = d; return this; }
         setClass() { return this; }
+        setHeading() { return this; }
         addText(fn) { fn({ inputEl: makeNode('input'), setPlaceholder() { return this; }, setValue() { return this; }, onChange() { return this; } }); return this; }
         addTextArea(fn) { fn({ inputEl: makeNode('textarea'), setPlaceholder() { return this; }, setValue() { return this; }, onChange() { return this; } }); return this; }
         addDropdown(fn) {

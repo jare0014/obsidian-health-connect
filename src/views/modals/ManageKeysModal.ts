@@ -21,12 +21,14 @@ export class ManageKeysModal extends Modal {
         });
 
         const listContainer = contentEl.createDiv();
-        listContainer.style.maxHeight = '200px';
-        listContainer.style.overflowY = 'auto';
-        listContainer.style.border = '1px solid var(--background-modifier-border)';
-        listContainer.style.borderRadius = '6px';
-        listContainer.style.padding = '10px';
-        listContainer.style.marginBottom = '15px';
+        listContainer.setCssStyles({
+            maxHeight: '200px',
+            overflowY: 'auto',
+            border: '1px solid var(--background-modifier-border)',
+            borderRadius: '6px',
+            padding: '10px',
+            marginBottom: '15px'
+        });
 
         const renderList = async () => {
             listContainer.empty();
@@ -37,16 +39,18 @@ export class ManageKeysModal extends Modal {
             
             activeKeys.forEach(key => {
                 const row = listContainer.createDiv();
-                row.style.display = 'flex';
-                row.style.justifyContent = 'space-between';
-                row.style.alignItems = 'center';
-                row.style.padding = '6px 0';
-                row.style.borderBottom = '1px solid var(--background-modifier-border-focus)';
+                row.setCssStyles({
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: '6px 0',
+                    borderBottom: '1px solid var(--background-modifier-border-focus)'
+                });
                 
                 row.createSpan({ text: key });
                 
                 const removeBtn = row.createEl('button', { text: 'Hide' });
-                removeBtn.style.color = 'var(--text-error)';
+                removeBtn.setCssStyles({ color: 'var(--text-error)' });
                 removeBtn.onclick = async () => {
                     if (!this.plugin.settings.blacklistedKeys) this.plugin.settings.blacklistedKeys = [];
                     if (!this.plugin.settings.blacklistedKeys.includes(key)) {
@@ -72,19 +76,23 @@ export class ManageKeysModal extends Modal {
             contentEl.createEl('h4', { text: 'Hidden Keys' });
             
             const restoreContainer = contentEl.createDiv();
-            restoreContainer.style.maxHeight = '120px';
-            restoreContainer.style.overflowY = 'auto';
-            restoreContainer.style.border = '1px solid var(--background-modifier-border)';
-            restoreContainer.style.borderRadius = '6px';
-            restoreContainer.style.padding = '10px';
-            restoreContainer.style.marginBottom = '15px';
+            restoreContainer.setCssStyles({
+                maxHeight: '120px',
+                overflowY: 'auto',
+                border: '1px solid var(--background-modifier-border)',
+                borderRadius: '6px',
+                padding: '10px',
+                marginBottom: '15px'
+            });
 
             blacklisted.forEach(key => {
                 const row = restoreContainer.createDiv();
-                row.style.display = 'flex';
-                row.style.justifyContent = 'space-between';
-                row.style.alignItems = 'center';
-                row.style.padding = '4px 0';
+                row.setCssStyles({
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: '4px 0'
+                });
                 
                 row.createSpan({ text: key });
                 
@@ -99,13 +107,15 @@ export class ManageKeysModal extends Modal {
         }
 
         const addContainer = contentEl.createDiv();
-        addContainer.style.display = 'flex';
-        addContainer.style.gap = '8px';
-        addContainer.style.alignItems = 'center';
-        addContainer.style.marginTop = '15px';
+        addContainer.setCssStyles({
+            display: 'flex',
+            gap: '8px',
+            alignItems: 'center',
+            marginTop: '15px'
+        });
 
         const keyInput = addContainer.createEl('input', { type: 'text', placeholder: 'New key name (e.g. caffeine)' });
-        keyInput.style.flex = '1';
+        keyInput.setCssStyles({ flex: '1' });
         
         const addBtn = addContainer.createEl('button', { text: 'Add Custom Key', cls: 'mod-cta' });
         addBtn.onclick = async () => {

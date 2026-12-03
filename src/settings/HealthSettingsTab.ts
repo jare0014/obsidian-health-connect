@@ -27,12 +27,13 @@ export class HealthSettingsTab extends PluginSettingTab {
         const { containerEl } = this;
         containerEl.empty();
 
-        containerEl.createEl("h2", { text: "Health Connect & Dashboard Settings" });
+        new Setting(containerEl).setName("Health Connect & Dashboard Settings").setHeading();
 
         // Sponsor Banner
         const sponsorCard = containerEl.createDiv({ cls: "health-sponsor-card" });
         const sponsorText = sponsorCard.createDiv({ cls: "health-sponsor-text" });
-        sponsorText.createEl("h4", { text: "❤️ Support the Developer" });
+        const sponsorHeading = sponsorText.createDiv({ text: "❤️ Support the Developer" });
+        sponsorHeading.setCssStyles({ fontWeight: "bold", fontSize: "1.05em", marginBottom: "4px" });
         sponsorText.createEl("p", { text: "If this plugin saves you time and keeps your health habits on track, consider buying a coffee to support active updates!" });
         
         const sponsorBtn = sponsorCard.createEl("a", { 
@@ -45,15 +46,17 @@ export class HealthSettingsTab extends PluginSettingTab {
         // ==========================================
         // SECTION: 📊 Dashboard Settings & Display Config
         // ==========================================
-        containerEl.createEl("h3", { text: "📊 Dashboard Settings & Display Config" });
+        new Setting(containerEl).setName("📊 Dashboard Settings & Display Config").setHeading();
 
         // Codeblock instructions & Live Preview Box
         const codeblockCard = containerEl.createDiv({ cls: "health-codeblock-card" });
-        codeblockCard.style.padding = "14px 18px";
-        codeblockCard.style.marginBottom = "20px";
-        codeblockCard.style.backgroundColor = "var(--background-secondary)";
-        codeblockCard.style.borderRadius = "8px";
-        codeblockCard.style.border = "1px solid var(--interactive-accent)";
+        codeblockCard.setCssStyles({
+            padding: "14px 18px",
+            marginBottom: "20px",
+            backgroundColor: "var(--background-secondary)",
+            borderRadius: "8px",
+            border: "1px solid var(--interactive-accent)"
+        });
 
         const cbHeader = codeblockCard.createDiv({ style: "display:flex; justify-content:space-between; align-items:center;" });
         cbHeader.createSpan({ text: "📋 Embed Dashboard Codeblock:", style: "font-weight:bold; color:var(--text-accent);" });
@@ -73,12 +76,12 @@ export class HealthSettingsTab extends PluginSettingTab {
         previewBtn.onclick = async () => {
             isPreviewOpen = !isPreviewOpen;
             if (isPreviewOpen) {
-                previewContainer.style.display = "block";
+                previewContainer.setCssStyles({ display: "block" });
                 previewBtn.setText("Hide Preview");
                 const processor = new HealthDashboardProcessor(this.app, this.plugin.settings, () => this.plugin.syncTodayHealth());
                 await processor.render("", previewContainer);
             } else {
-                previewContainer.style.display = "none";
+                previewContainer.setCssStyles({ display: "none" });
                 previewBtn.setText("👁️ Generate Live Preview");
             }
         };
@@ -116,13 +119,15 @@ export class HealthSettingsTab extends PluginSettingTab {
             );
 
         // Dashboard Metrics & Cards Display Config Table
-        containerEl.createEl("h4", { text: "Metrics & Cards Display Config" });
+        new Setting(containerEl).setName("Metrics & Cards Display Config").setHeading();
         const cardsContainer = containerEl.createDiv();
-        cardsContainer.style.border = "1px solid var(--background-modifier-border)";
-        cardsContainer.style.borderRadius = "8px";
-        cardsContainer.style.padding = "15px";
-        cardsContainer.style.marginBottom = "25px";
-        cardsContainer.style.backgroundColor = "var(--background-secondary)";
+        cardsContainer.setCssStyles({
+            border: "1px solid var(--background-modifier-border)",
+            borderRadius: "8px",
+            padding: "15px",
+            marginBottom: "25px",
+            backgroundColor: "var(--background-secondary)"
+        });
 
         const renderCardsTable = async () => {
             cardsContainer.empty();
@@ -133,28 +138,27 @@ export class HealthSettingsTab extends PluginSettingTab {
             } else {
                 cards.forEach((card, index) => {
                     const row = cardsContainer.createDiv();
-                    row.style.display = 'flex';
-                    row.style.gap = '6px';
-                    row.style.alignItems = 'center';
-                    row.style.marginBottom = '8px';
-                    row.style.paddingBottom = '8px';
-                    row.style.borderBottom = '1px solid var(--background-modifier-border)';
+                    row.setCssStyles({
+                        display: 'flex',
+                        gap: '6px',
+                        alignItems: 'center',
+                        marginBottom: '8px',
+                        paddingBottom: '8px',
+                        borderBottom: '1px solid var(--background-modifier-border)'
+                    });
 
                     const labelInput = row.createEl('input', { type: 'text', value: card.label });
-                    labelInput.style.flex = '1.8';
-                    labelInput.style.minWidth = '90px';
+                    labelInput.setCssStyles({ flex: '1.8', minWidth: '90px' });
                     labelInput.setAttribute('placeholder', 'Label');
                     labelInput.onchange = async () => { card.label = labelInput.value.trim(); await this.plugin.saveSettings(); };
 
                     const keyInput = row.createEl('input', { type: 'text', value: card.key });
-                    keyInput.style.flex = '1.8';
-                    keyInput.style.minWidth = '90px';
+                    keyInput.setCssStyles({ flex: '1.8', minWidth: '90px' });
                     keyInput.setAttribute('placeholder', 'Key / Property');
                     keyInput.onchange = async () => { card.key = keyInput.value.trim(); await this.plugin.saveSettings(); };
 
                     const unitInput = row.createEl('input', { type: 'text', value: card.unit || '' });
-                    unitInput.style.flex = '0.9';
-                    unitInput.style.width = '50px';
+                    unitInput.setCssStyles({ flex: '0.9', width: '50px' });
                     unitInput.setAttribute('placeholder', 'Unit');
                     unitInput.onchange = async () => { card.unit = unitInput.value.trim(); await this.plugin.saveSettings(); };
 
@@ -173,8 +177,7 @@ export class HealthSettingsTab extends PluginSettingTab {
                     chartSelect.onchange = async () => { card.chartType = chartSelect.value as any; await this.plugin.saveSettings(); };
 
                     const groupInput = row.createEl('input', { type: 'text', value: card.chartGroup || 'Health' });
-                    groupInput.style.flex = '1.2';
-                    groupInput.style.minWidth = '75px';
+                    groupInput.setCssStyles({ flex: '1.2', minWidth: '75px' });
                     groupInput.setAttribute('placeholder', 'Group');
                     groupInput.onchange = async () => { card.chartGroup = groupInput.value.trim(); await this.plugin.saveSettings(); };
 
@@ -185,10 +188,12 @@ export class HealthSettingsTab extends PluginSettingTab {
                     tileCheck.onchange = async () => { card.showTile = tileCheck.checked; await this.plugin.saveSettings(); };
 
                     const colorInput = row.createEl('input', { type: 'color', value: card.color || '#6366f1' });
-                    colorInput.style.width = '32px';
-                    colorInput.style.height = '28px';
-                    colorInput.style.padding = '0';
-                    colorInput.style.cursor = 'pointer';
+                    colorInput.setCssStyles({
+                        width: '32px',
+                        height: '28px',
+                        padding: '0',
+                        cursor: 'pointer'
+                    });
                     colorInput.onchange = async () => { card.color = colorInput.value; await this.plugin.saveSettings(); };
 
                     const btnContainer = row.createDiv({ style: 'display:flex; gap:3px;' });
@@ -213,7 +218,7 @@ export class HealthSettingsTab extends PluginSettingTab {
                     };
 
                     const delBtn = btnContainer.createEl('button', { text: '🗑' });
-                    delBtn.style.color = 'var(--text-error)';
+                    delBtn.setCssStyles({ color: 'var(--text-error)' });
                     delBtn.onclick = async () => {
                         cards.splice(index, 1);
                         await this.plugin.saveSettings();
@@ -299,18 +304,20 @@ export class HealthSettingsTab extends PluginSettingTab {
         // ==========================================
         // SECTION: 🧮 Custom Calculated Metrics (Formula Builder)
         // ==========================================
-        containerEl.createEl("h3", { text: "🧮 Custom Calculated Metrics (Formula Builder)" });
+        new Setting(containerEl).setName("🧮 Custom Calculated Metrics (Formula Builder)").setHeading();
         containerEl.createEl("p", {
             text: "Create new metrics using spreadsheet-style mathematical formulas combining existing variables (e.g. (protein * 4) + (carbs * 4) + (fat * 9) or 28 - (rolling_max(jar, 45) - jar)). Supports rolling lookbacks (rolling_max, rolling_min, rolling_avg, rolling_sum), math functions (max, min, round, abs, sqrt), and previous-day lookbacks (e.g. alcohol_prev, last_sleep).",
             cls: "setting-item-description"
         });
 
         const formulasContainer = containerEl.createDiv();
-        formulasContainer.style.border = "1px solid var(--background-modifier-border)";
-        formulasContainer.style.borderRadius = "8px";
-        formulasContainer.style.padding = "15px";
-        formulasContainer.style.marginBottom = "25px";
-        formulasContainer.style.backgroundColor = "var(--background-secondary)";
+        formulasContainer.setCssStyles({
+            border: "1px solid var(--background-modifier-border)",
+            borderRadius: "8px",
+            padding: "15px",
+            marginBottom: "25px",
+            backgroundColor: "var(--background-secondary)"
+        });
 
         const renderFormulasTable = async () => {
             formulasContainer.empty();
@@ -324,12 +331,14 @@ export class HealthSettingsTab extends PluginSettingTab {
             } else {
                 calcs.forEach((calc, idx) => {
                     const row = formulasContainer.createDiv();
-                    row.style.display = 'flex';
-                    row.style.gap = '8px';
-                    row.style.alignItems = 'center';
-                    row.style.marginBottom = '10px';
-                    row.style.paddingBottom = '10px';
-                    row.style.borderBottom = '1px solid var(--background-modifier-border)';
+                    row.setCssStyles({
+                        display: 'flex',
+                        gap: '8px',
+                        alignItems: 'center',
+                        marginBottom: '10px',
+                        paddingBottom: '10px',
+                        borderBottom: '1px solid var(--background-modifier-border)'
+                    });
 
                     const infoDiv = row.createDiv({ style: 'flex:2;' });
                     infoDiv.createEl('div', { text: `${calc.label} (${calc.key})`, style: 'font-weight:bold; font-size:0.95em;' });
@@ -348,7 +357,7 @@ export class HealthSettingsTab extends PluginSettingTab {
                     };
 
                     const delBtn = row.createEl('button', { text: '🗑' });
-                    delBtn.style.color = 'var(--text-error)';
+                    delBtn.setCssStyles({ color: 'var(--text-error)' });
                     delBtn.onclick = async () => {
                         calcs.splice(idx, 1);
                         await this.plugin.saveSettings();
@@ -372,10 +381,10 @@ export class HealthSettingsTab extends PluginSettingTab {
 
                 const topRow = formBox.createDiv({ style: 'display:flex; gap:8px;' });
                 const labelIn = topRow.createEl('input', { type: 'text', placeholder: 'Metric Label (e.g. Macro Calories)' });
-                labelIn.style.flex = '1';
+                labelIn.setCssStyles({ flex: '1' });
 
                 const keyIn = topRow.createEl('input', { type: 'text', placeholder: 'Key Name (e.g. macro_calories)' });
-                keyIn.style.flex = '1';
+                keyIn.setCssStyles({ flex: '1' });
 
                 labelIn.oninput = () => {
                     if (!keyIn.value || keyIn.value === labelIn.value.slice(0, -1).toLowerCase().replace(/[^a-z0-9_]/g, '_')) {
@@ -526,20 +535,24 @@ export class HealthSettingsTab extends PluginSettingTab {
         // SECTION: 📁 Watched Folder JSON Ingestion (Offline / Apple Health / Custom)
         // ==========================================
         const appleDetails = containerEl.createEl('details');
-        appleDetails.style.margin = '15px 0 25px 0';
-        appleDetails.style.padding = '12px 16px';
-        appleDetails.style.border = '1px solid var(--background-modifier-border)';
-        appleDetails.style.borderRadius = '8px';
-        appleDetails.style.backgroundColor = 'var(--background-secondary)';
+        appleDetails.setCssStyles({
+            margin: '15px 0 25px 0',
+            padding: '12px 16px',
+            border: '1px solid var(--background-modifier-border)',
+            borderRadius: '8px',
+            backgroundColor: 'var(--background-secondary)'
+        });
         if (this.plugin.settings.enableAppleHealthIngest) appleDetails.open = true;
 
         const appleSummary = appleDetails.createEl('summary', { text: '▶ 📁 Watched Folder JSON Ingestion (Offline / Apple Health / Custom Exports)' });
-        appleSummary.style.cursor = 'pointer';
-        appleSummary.style.fontWeight = 'bold';
-        appleSummary.style.color = 'var(--text-accent)';
+        appleSummary.setCssStyles({
+            cursor: 'pointer',
+            fontWeight: 'bold',
+            color: 'var(--text-accent)'
+        });
 
         const appleContainer = appleDetails.createDiv();
-        appleContainer.style.marginTop = '10px';
+        appleContainer.setCssStyles({ marginTop: '10px' });
 
         appleContainer.createEl("p", {
             text: "Monitor a vault drop folder for incoming health JSON export files (from Apple Shortcuts, automated scripts, or offline trackers) and automatically ingest them into Daily Notes. (Note: Most users prefer effortless hands-free cloud sync—see the mobile app linking guide below.)",
@@ -548,27 +561,30 @@ export class HealthSettingsTab extends PluginSettingTab {
 
         // Collapsible Mobile App Cloud Linking Guide (Recommended)
         const cloudDetails = appleContainer.createEl('details');
-        cloudDetails.style.margin = '10px 0 15px 0';
-        cloudDetails.style.padding = '10px 14px';
-        cloudDetails.style.backgroundColor = 'var(--background-primary)';
-        cloudDetails.style.borderRadius = '6px';
-        cloudDetails.style.border = '1px solid var(--background-modifier-border)';
+        cloudDetails.setCssStyles({
+            margin: '10px 0 15px 0',
+            padding: '10px 14px',
+            backgroundColor: 'var(--background-primary)',
+            borderRadius: '6px',
+            border: '1px solid var(--background-modifier-border)'
+        });
 
         const cloudSummary = cloudDetails.createEl('summary', { text: '▶ 📲 Mobile Wearable Cloud Linking (Recommended: Garmin, Apple Health, Withings)' });
-        cloudSummary.style.cursor = 'pointer';
-        cloudSummary.style.fontWeight = 'bold';
-        cloudSummary.style.color = 'var(--text-accent)';
+        cloudSummary.setCssStyles({
+            cursor: 'pointer',
+            fontWeight: 'bold',
+            color: 'var(--text-accent)'
+        });
 
         const cloudContent = cloudDetails.createDiv();
-        cloudContent.style.paddingTop = '8px';
-        cloudContent.style.lineHeight = '1.6';
+        cloudContent.setCssStyles({ paddingTop: '8px', lineHeight: '1.6' });
         const cloudIntro = cloudContent.createEl('p');
         cloudIntro.appendText('Rather than exporting local JSON files, you can connect your mobile health apps directly to ');
         cloudIntro.createEl('b', { text: 'Google Health / Health Connect' });
         cloudIntro.appendText(' on your phone for automatic 24/7 cloud sync:');
 
         const cloudList = cloudContent.createEl('ul');
-        cloudList.style.margin = '4px 0 8px 15px';
+        cloudList.setCssStyles({ margin: '4px 0 8px 15px' });
 
         const garminLi = cloudList.createEl('li');
         garminLi.createEl('b', { text: 'Garmin: ' });
@@ -597,8 +613,7 @@ export class HealthSettingsTab extends PluginSettingTab {
         otherLi.appendText('.');
 
         const cloudOutro = cloudContent.createEl('p');
-        cloudOutro.style.fontSize = '0.9em';
-        cloudOutro.style.color = 'var(--text-muted)';
+        cloudOutro.setCssStyles({ fontSize: '0.9em', color: 'var(--text-muted)' });
         cloudOutro.setText('Once connected on your mobile device, Obsidian Health Connect will pull all steps, sleep, workouts, and biometrics automatically over the cloud without needing any local JSON export files!');
 
         new Setting(appleContainer)
@@ -665,24 +680,26 @@ export class HealthSettingsTab extends PluginSettingTab {
 
             // Collapsible Apple Shortcuts / Script Setup Guide
             const shortcutDetails = appleContainer.createEl('details');
-            shortcutDetails.style.margin = '15px 0';
-            shortcutDetails.style.padding = '12px 16px';
-            shortcutDetails.style.backgroundColor = 'var(--background-primary)';
-            shortcutDetails.style.borderRadius = '8px';
-            shortcutDetails.style.border = '1px solid var(--background-modifier-border)';
+            shortcutDetails.setCssStyles({
+                margin: '15px 0',
+                padding: '12px 16px',
+                backgroundColor: 'var(--background-primary)',
+                borderRadius: '8px',
+                border: '1px solid var(--background-modifier-border)'
+            });
 
             const scSummary = shortcutDetails.createEl('summary', { text: '▶ 🤖 Offline Watched Folder Automation Guide (Apple Shortcuts / Custom JSON)' });
-            scSummary.style.cursor = 'pointer';
-            scSummary.style.fontWeight = 'bold';
-            scSummary.style.color = 'var(--text-accent)';
+            scSummary.setCssStyles({
+                cursor: 'pointer',
+                fontWeight: 'bold',
+                color: 'var(--text-accent)'
+            });
 
             const scContent = shortcutDetails.createDiv();
-            scContent.style.paddingTop = '10px';
-            scContent.style.lineHeight = '1.6';
+            scContent.setCssStyles({ paddingTop: '10px', lineHeight: '1.6' });
             scContent.createEl('p', { text: 'You can automate offline health exports using iOS Shortcuts or a custom script:' });
             const scList = scContent.createEl('ol');
-            scList.style.marginLeft = '20px';
-            scList.style.paddingLeft = '0';
+            scList.setCssStyles({ marginLeft: '20px', paddingLeft: '0' });
 
             const sc1 = scList.createEl('li');
             sc1.createEl('b', { text: 'Apple Shortcuts: ' });
@@ -707,9 +724,11 @@ export class HealthSettingsTab extends PluginSettingTab {
             sc4.appendText('Configure a daily trigger at 11:59 PM to run hands-free.');
 
             const scKeys = scContent.createEl('p');
-            scKeys.style.marginTop = '10px';
-            scKeys.style.fontSize = '0.9em';
-            scKeys.style.color = 'var(--text-muted)';
+            scKeys.setCssStyles({
+                marginTop: '10px',
+                fontSize: '0.9em',
+                color: 'var(--text-muted)'
+            });
             scKeys.createEl('b', { text: 'Supported JSON Keys: ' });
             const supportedJsonKeys = ['protein', 'calories', 'carbs', 'fat', 'hydration', 'caffeine', 'alcohol', 'steps', 'active_minutes', 'Sleep_hours', 'Sleep_score', 'HRV', 'resting_heart_rate', 'weight'];
             supportedJsonKeys.forEach((k, idx) => {
@@ -722,7 +741,7 @@ export class HealthSettingsTab extends PluginSettingTab {
         // ==========================================
         // SECTION: 🌐 Google Health API & OAuth 2.0
         // ==========================================
-        containerEl.createEl("h3", { text: "🌐 Google Health API & OAuth 2.0" });
+        new Setting(containerEl).setName("🌐 Google Health API & OAuth 2.0").setHeading();
         
         const isConnected = this.plugin.oauthService.isConnected();
         const hasCredentials = Boolean(this.plugin.settings.clientId && this.plugin.settings.clientSecret);
@@ -769,21 +788,27 @@ export class HealthSettingsTab extends PluginSettingTab {
 
         // Collapsible OAuth Scopes configuration
         const scopesDetails = containerEl.createEl('details');
-        scopesDetails.style.margin = '10px 0 15px 0';
-        scopesDetails.style.padding = '10px 14px';
-        scopesDetails.style.border = '1px solid var(--background-modifier-border)';
-        scopesDetails.style.borderRadius = '6px';
+        scopesDetails.setCssStyles({
+            margin: '10px 0 15px 0',
+            padding: '10px 14px',
+            border: '1px solid var(--background-modifier-border)',
+            borderRadius: '6px'
+        });
         
         const scopesSummary = scopesDetails.createEl('summary', { text: '▶ 🔐 Google Health OAuth Scopes Settings' });
-        scopesSummary.style.cursor = 'pointer';
-        scopesSummary.style.fontWeight = 'bold';
-        scopesSummary.style.color = 'var(--text-accent)';
+        scopesSummary.setCssStyles({
+            cursor: 'pointer',
+            fontWeight: 'bold',
+            color: 'var(--text-accent)'
+        });
 
         const scopesContainer = scopesDetails.createDiv();
-        scopesContainer.style.display = 'grid';
-        scopesContainer.style.gridTemplateColumns = 'repeat(auto-fill, minmax(200px, 1fr))';
-        scopesContainer.style.gap = '8px';
-        scopesContainer.style.marginTop = '10px';
+        scopesContainer.setCssStyles({
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
+            gap: '8px',
+            marginTop: '10px'
+        });
 
         const availableScopes = [
             { label: "Sleep (Read)", scope: "https://www.googleapis.com/auth/googlehealth.sleep.readonly" },
@@ -817,19 +842,23 @@ export class HealthSettingsTab extends PluginSettingTab {
 
         // Collapsible Credentials Block (Client ID, Secret, JSON)
         const credsDetails = containerEl.createEl('details');
-        credsDetails.style.margin = '10px 0 15px 0';
-        credsDetails.style.padding = '10px 14px';
-        credsDetails.style.border = '1px solid var(--background-modifier-border)';
-        credsDetails.style.borderRadius = '6px';
+        credsDetails.setCssStyles({
+            margin: '10px 0 15px 0',
+            padding: '10px 14px',
+            border: '1px solid var(--background-modifier-border)',
+            borderRadius: '6px'
+        });
         credsDetails.open = true; // Open by default
         
         const credsSummary = credsDetails.createEl('summary', { text: '▶ 🔒 Google OAuth Client Credentials (ID, Secret, JSON)' });
-        credsSummary.style.cursor = 'pointer';
-        credsSummary.style.fontWeight = 'bold';
-        credsSummary.style.color = 'var(--text-accent)';
+        credsSummary.setCssStyles({
+            cursor: 'pointer',
+            fontWeight: 'bold',
+            color: 'var(--text-accent)'
+        });
 
         const credsContainer = credsDetails.createDiv({ cls: 'health-creds-container' });
-        credsContainer.style.marginTop = '12px';
+        credsContainer.setCssStyles({ marginTop: '12px' });
 
         // Client ID Input (Masked by default with eye toggle)
         let clientIdTextEl: HTMLInputElement;
@@ -845,7 +874,7 @@ export class HealthSettingsTab extends PluginSettingTab {
                         await this.plugin.saveSettings();
                     });
                 text.inputEl.type = "password";
-                text.inputEl.style.marginRight = "6px";
+                text.inputEl.setCssStyles({ marginRight: "6px" });
             })
             .addExtraButton(btn => {
                 btn.setIcon("eye-off")
@@ -873,7 +902,7 @@ export class HealthSettingsTab extends PluginSettingTab {
                         await this.plugin.saveSettings();
                     });
                 text.inputEl.type = "password";
-                text.inputEl.style.marginRight = "6px";
+                text.inputEl.setCssStyles({ marginRight: "6px" });
             })
             .addExtraButton(btn => {
                 btn.setIcon("eye-off")
@@ -916,37 +945,40 @@ export class HealthSettingsTab extends PluginSettingTab {
                     }
                 });
             text.inputEl.rows = 3;
-            text.inputEl.style.width = "100%";
-            text.inputEl.style.minWidth = "280px";
-            text.inputEl.style.fontFamily = "var(--font-monospace)";
+            text.inputEl.setCssStyles({
+                width: "100%",
+                minWidth: "280px",
+                fontFamily: "var(--font-monospace)"
+            });
         });
 
         // Inline Collapsible GCP Instructions Guide
         const instructionsDetails = containerEl.createEl('details');
-        instructionsDetails.style.margin = '10px 0 15px 0';
-        instructionsDetails.style.padding = '12px 16px';
-        instructionsDetails.style.backgroundColor = 'var(--background-secondary)';
-        instructionsDetails.style.borderRadius = '8px';
-        instructionsDetails.style.border = '1px solid var(--background-modifier-border)';
+        instructionsDetails.setCssStyles({
+            margin: '10px 0 15px 0',
+            padding: '12px 16px',
+            backgroundColor: 'var(--background-secondary)',
+            borderRadius: '8px',
+            border: '1px solid var(--background-modifier-border)'
+        });
 
         const summary = instructionsDetails.createEl('summary', { text: '▶ Step-by-Step Google Cloud Setup Guide' });
-        summary.style.cursor = 'pointer';
-        summary.style.fontWeight = 'bold';
-        summary.style.color = 'var(--text-accent)';
+        summary.setCssStyles({
+            cursor: 'pointer',
+            fontWeight: 'bold',
+            color: 'var(--text-accent)'
+        });
         
         const instructionText = instructionsDetails.createDiv();
-        instructionText.style.paddingTop = '10px';
-        instructionText.style.lineHeight = '1.6';
+        instructionText.setCssStyles({ paddingTop: '10px', lineHeight: '1.6' });
 
         const makePart = (heading: string): HTMLOListElement => {
             const sec = instructionText.createDiv();
-            sec.style.marginBottom = '14px';
-            const h4 = sec.createEl('h4', { text: heading });
-            h4.style.margin = '0 0 6px 0';
-            h4.style.color = 'var(--interactive-accent)';
+            sec.setCssStyles({ marginBottom: '14px' });
+            const h4 = sec.createDiv({ text: heading });
+            h4.setCssStyles({ margin: '0 0 6px 0', color: 'var(--interactive-accent)', fontWeight: 'bold', fontSize: '1.05em' });
             const ol = sec.createEl('ol');
-            ol.style.marginLeft = '20px';
-            ol.style.paddingLeft = '0';
+            ol.setCssStyles({ marginLeft: '20px', paddingLeft: '0' });
             return ol;
         };
 
@@ -956,8 +988,7 @@ export class HealthSettingsTab extends PluginSettingTab {
         const gcpLink = p1s1.createEl('a', { text: 'Google Cloud Console', href: 'https://console.cloud.google.com/' });
         gcpLink.setAttr('target', '_blank');
         gcpLink.setAttr('rel', 'noopener noreferrer');
-        gcpLink.style.color = 'var(--interactive-accent)';
-        gcpLink.style.fontWeight = '600';
+        gcpLink.setCssStyles({ color: 'var(--interactive-accent)', fontWeight: '600' });
         p1s1.appendText('.');
 
         const p1s2 = p1.createEl('li');
@@ -1014,7 +1045,7 @@ export class HealthSettingsTab extends PluginSettingTab {
         // ==========================================
         // SECTION: 🔄 Synchronization & Historical Backfill
         // ==========================================
-        containerEl.createEl("h3", { text: "🔄 Synchronization & Historical Backfill" });
+        new Setting(containerEl).setName("🔄 Synchronization & Historical Backfill").setHeading();
 
         const pluginWithOwnership = this.plugin as HealthConnectPlugin & {
             getDeviceId?: () => string;
@@ -1038,24 +1069,30 @@ export class HealthSettingsTab extends PluginSettingTab {
 
         if (isOwnedByAnotherDevice(this.plugin.settings, currentDeviceId)) {
             const ownerBanner = containerEl.createDiv({ cls: "health-autosync-owner-warning" });
-            ownerBanner.style.padding = "12px 16px";
-            ownerBanner.style.marginBottom = "14px";
-            ownerBanner.style.borderRadius = "8px";
-            ownerBanner.style.backgroundColor = "var(--background-secondary)";
-            ownerBanner.style.border = "1px solid var(--text-warning)";
+            ownerBanner.setCssStyles({
+                padding: "12px 16px",
+                marginBottom: "14px",
+                borderRadius: "8px",
+                backgroundColor: "var(--background-secondary)",
+                border: "1px solid var(--text-warning)"
+            });
 
             const bannerTitle = ownerBanner.createEl("div", {
                 text: "⚠️ Auto-Sync Paused on This Device"
             });
-            bannerTitle.style.color = "var(--text-warning)";
-            bannerTitle.style.fontWeight = "600";
-            bannerTitle.style.marginBottom = "4px";
+            bannerTitle.setCssStyles({
+                color: "var(--text-warning)",
+                fontWeight: "600",
+                marginBottom: "4px"
+            });
 
             const ownerLabel = getAutoSyncOwnerDisplayLabel(this.plugin.settings);
             const bannerMsg = ownerBanner.createEl("div");
-            bannerMsg.style.fontSize = "0.9em";
-            bannerMsg.style.lineHeight = "1.45";
-            bannerMsg.style.marginBottom = "10px";
+            bannerMsg.setCssStyles({
+                fontSize: "0.9em",
+                lineHeight: "1.45",
+                marginBottom: "10px"
+            });
             bannerMsg.appendText("Auto-sync is currently assigned to ");
             bannerMsg.createEl("strong", { text: ownerLabel });
             bannerMsg.appendText(" and paused on this device to prevent sync conflicts.");
@@ -1076,9 +1113,11 @@ export class HealthSettingsTab extends PluginSettingTab {
             return createFragment((frag) => {
                 frag.createEl("div", { text: baseText });
                 const warnEl = frag.createEl("div");
-                warnEl.style.marginTop = "4px";
-                warnEl.style.color = "var(--text-warning)";
-                warnEl.style.fontWeight = "500";
+                warnEl.setCssStyles({
+                    marginTop: "4px",
+                    color: "var(--text-warning)",
+                    fontWeight: "500"
+                });
                 warnEl.createEl("strong", { text: "⚠️ Multi-device warning: " });
                 warnEl.appendText(warningText);
             });
@@ -1181,15 +1220,18 @@ export class HealthSettingsTab extends PluginSettingTab {
 
         // Informational and Interactive Backfill Box
         const backfillCard = containerEl.createDiv({ cls: "health-backfill-card" });
-        backfillCard.style.padding = "14px 18px";
-        backfillCard.style.marginTop = "15px";
-        backfillCard.style.marginBottom = "25px";
-        backfillCard.style.backgroundColor = "var(--background-secondary)";
-        backfillCard.style.borderRadius = "8px";
-        backfillCard.style.border = "1px solid var(--background-modifier-border)";
+        backfillCard.setCssStyles({
+            padding: "14px 18px",
+            marginTop: "15px",
+            marginBottom: "25px",
+            backgroundColor: "var(--background-secondary)",
+            borderRadius: "8px",
+            border: "1px solid var(--background-modifier-border)"
+        });
 
         const bfHeader = backfillCard.createDiv({ style: "display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;" });
-        bfHeader.createEl("h4", { text: "⏳ Historical Data Backfill", style: "margin:0; color:var(--text-accent);" });
+        const bfTitle = bfHeader.createDiv({ text: "⏳ Historical Data Backfill" });
+        bfTitle.setCssStyles({ margin: "0", color: "var(--text-accent)", fontWeight: "bold", fontSize: "1.05em" });
 
         backfillCard.createEl("p", {
             text: "Backfilling queries Google Health's v4 REST API day-by-day and writes historical sleep duration, sleep score, wake-up times, resting heart rate, HRV, active minutes, and workouts directly into past daily note frontmatter.",
@@ -1254,14 +1296,16 @@ export class HealthSettingsTab extends PluginSettingTab {
         // ==========================================
         // SECTION: 🩺 Biometrics & Frontmatter Field Mapping
         // ==========================================
-        containerEl.createEl("h3", { text: "🩺 Biometrics & Frontmatter Field Mapping" });
+        new Setting(containerEl).setName("🩺 Biometrics & Frontmatter Field Mapping").setHeading();
 
         const mappingCard = containerEl.createDiv({ cls: "health-mapping-card" });
-        mappingCard.style.padding = "14px 18px";
-        mappingCard.style.marginBottom = "20px";
-        mappingCard.style.backgroundColor = "var(--background-secondary)";
-        mappingCard.style.borderRadius = "8px";
-        mappingCard.style.border = "1px solid var(--background-modifier-border)";
+        mappingCard.setCssStyles({
+            padding: "14px 18px",
+            marginBottom: "20px",
+            backgroundColor: "var(--background-secondary)",
+            borderRadius: "8px",
+            border: "1px solid var(--background-modifier-border)"
+        });
 
         mappingCard.createEl("p", {
             text: "Map Google Health and health device biometrics to your preferred frontmatter keys in daily notes. Select any unmapped biometric below to configure its frontmatter property.",
@@ -1341,7 +1385,7 @@ export class HealthSettingsTab extends PluginSettingTab {
                 const keyTd = row.createEl("td", { style: "padding:6px 8px;" });
                 const keyInput = keyTd.createEl("input", { type: "text", cls: "text" });
                 keyInput.value = def.key || metricId;
-                keyInput.style.width = "160px";
+                keyInput.setCssStyles({ width: "160px" });
                 keyInput.onchange = async () => {
                     def.key = keyInput.value.trim() || metricId;
                     await this.plugin.saveSettings();
@@ -1370,7 +1414,7 @@ export class HealthSettingsTab extends PluginSettingTab {
         // ==========================================
         // SECTION: 🏥 Health Activity Registries & Presets
         // ==========================================
-        containerEl.createEl("h3", { text: "🏥 Health Activity Registries & Presets" });
+        new Setting(containerEl).setName("🏥 Health Activity Registries & Presets").setHeading();
         containerEl.createEl("p", {
             text: "Standardize your logged food items, exercises, and mindfulness presets. Use the interactive GUI to add new items, modify calories/macros, or open the unified Health Activity Hub.",
             style: "color: var(--text-muted); font-size: 0.9em; margin-bottom: 12px;"
