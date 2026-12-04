@@ -112,7 +112,7 @@ export default class HealthConnectPlugin extends Plugin {
             id: "health-connect-authorize",
             name: "Connect / Authorize Google Account (OAuth)",
             callback: () => {
-                this.oauthService.startOAuthFlow(true);
+                this.authorizeGoogleHealth();
             }
         });
 
@@ -135,14 +135,15 @@ export default class HealthConnectPlugin extends Plugin {
 
         // Register Real-Time Ingestion Event on Dropped Files
         this.registerEvent(
-            this.app.vault.on("create", async (file) => {
+            this.app.vault.on("create", (file) => {
                 if (file instanceof TFile && this.appleHealthService.isTargetDropFile(file)) {
                     console.debug(`[Health Connect] Detected new Apple Health drop: ${file.path}`);
-                    window.setTimeout(async () => {
-                        const success = await this.appleHealthService.processFile(file);
-                        if (success) {
-                            new Notice(`[Health Connect] Ingested Apple Health file: ${file.name} 🍎`);
-                        }
+                    window.setTimeout(() => {
+                        this.appleHealthService.processFile(file).then(success => {
+                            if (success) {
+                                new Notice(`[Health Connect] Ingested Apple Health file: ${file.name} 🍎`);
+                            }
+                        }).catch(error => console.error("[Health Connect] Apple Health file ingestion failed:", error));
                     }, 500);
                 }
             })
@@ -150,14 +151,15 @@ export default class HealthConnectPlugin extends Plugin {
 
         // Background Check on Startup (Apple Health)
         if (this.settings.enableAppleHealthIngest) {
-            window.setTimeout(async () => {
-                await this.appleHealthService.scanAndIngestDropFolder();
+            window.setTimeout(() => {
+                this.appleHealthService.scanAndIngestDropFolder()
+                    .catch(error => console.error("[Health Connect] Apple Health startup scan failed:", error));
             }, 3000);
         }
 
         // Auto-Sync on Startup (Google Health)
         if (this.settings.autoSyncOnStartup && this.isCurrentDeviceAutoSyncOwner()) {
-            window.setTimeout(async () => {
+            window.setTimeout(() => {
                 if (!this.settings.autoSyncOnStartup || !this.isCurrentDeviceAutoSyncOwner()) {
                     return;
                 }
@@ -167,7 +169,8 @@ export default class HealthConnectPlugin extends Plugin {
                     const year = today.getFullYear();
                     const month = String(today.getMonth() + 1).padStart(2, '0');
                     const day = String(today.getDate()).padStart(2, '0');
-                    await this.syncDateHealth(`${year}-${month}-${day}`, true);
+                    this.syncDateHealth(`${year}-${month}-${day}`, true)
+                        .catch(error => console.error("[Health Connect] Startup Google Health sync failed:", error));
                 }
             }, 4000);
         }
@@ -176,10 +179,10 @@ export default class HealthConnectPlugin extends Plugin {
         this.setupAutoSync();
 
         // Register ```health-dashboard``` Markdown Processor
-        const dashboardProcessor = new HealthDashboardProcessor(this.app, this.settings, () => this.syncTodayHealth());
-        this.registerMarkdownCodeBlockProcessor("health-dashboard", (source, el, ctx) => {
-            dashboardProcessor.render(source, el, ctx);
+        const dashboardProcessor = new HealthDashboardProcessor(this.app, this.settings, () => {
+            this.syncTodayHealth().catch(error => console.error("[Health Connect] Dashboard sync failed:", error));
         });
+        this.registerMarkdownCodeBlockProcessor("health-dashboard", (source, el, ctx) => dashboardProcessor.render(source, el, ctx));
 
         // Register Obsidian URI / deep link handlers for external apps and shortcuts
         const handleProtocolUri = (params: ObsidianProtocolData) => {
@@ -195,6 +198,12 @@ export default class HealthConnectPlugin extends Plugin {
 
         // Settings Tab
         this.addSettingTab(new HealthSettingsTab(this.app, this));
+    }
+
+    public authorizeGoogleHealth(): void {
+        this.oauthService.startOAuthFlow(true).catch(() => {
+            new Notice("[Health Connect] Could not start Google Health authorization.");
+        });
     }
 
     /**
@@ -251,7 +260,7 @@ export default class HealthConnectPlugin extends Plugin {
             this.isCurrentDeviceAutoSyncOwner()
         ) {
             const intervalMs = Math.max(15, this.settings.googleHealthSyncInterval) * 60 * 1000;
-            this.syncIntervalTimer = window.setInterval(async () => {
+            this.syncIntervalTimer = window.setInterval(() => {
                 if (
                     this.settings.googleHealthSyncStyle !== 'automatic' ||
                     !this.isCurrentDeviceAutoSyncOwner()
@@ -264,7 +273,8 @@ export default class HealthConnectPlugin extends Plugin {
                     const year = today.getFullYear();
                     const month = String(today.getMonth() + 1).padStart(2, '0');
                     const day = String(today.getDate()).padStart(2, '0');
-                    await this.syncDateHealth(`${year}-${month}-${day}`, true);
+                    this.syncDateHealth(`${year}-${month}-${day}`, true)
+                        .catch(error => console.error("[Health Connect] Scheduled Google Health sync failed:", error));
                 }
             }, intervalMs);
             this.registerInterval(this.syncIntervalTimer);

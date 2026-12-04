@@ -3,7 +3,7 @@ import HealthConnectPlugin from "../main";
 import { FoodLoggerModal } from "../views/FoodLoggerModal";
 import { HealthDashboardProcessor } from "../views/HealthDashboardProcessor";
 import { FormulaEvaluator } from "../services/FormulaEvaluator";
-import { CalculatedMetric, BIOMETRIC_CATALOG, getUnmappedBiometrics } from "../models/HealthSettings";
+import { CalculatedMetric, DashboardCard, BIOMETRIC_CATALOG, getUnmappedBiometrics } from "../models/HealthSettings";
 import {
     claimAutoSyncOwnership,
     getAutoSyncOwnerDisplayLabel,
@@ -65,21 +65,28 @@ export class HealthSettingsTab extends PluginSettingTab {
 
         const copyCbBtn = cbActions.createEl("button", { text: "Copy Codeblock", cls: "mod-cta" });
         copyCbBtn.onclick = () => {
-            navigator.clipboard.writeText("```health-dashboard\n```");
-            new Notice("Copied ```health-dashboard``` codeblock to clipboard!");
+            navigator.clipboard.writeText("```health-dashboard\n```").then(() => {
+                new Notice("Copied ```health-dashboard``` codeblock to clipboard!");
+            }).catch(() => new Notice("Could not copy the health dashboard codeblock."));
         };
 
+        const reportRenderError = (error: unknown) => {
+            console.error("[Health Connect] Could not render the dashboard configuration:", error);
+            new Notice("[Health Connect] Could not render the dashboard configuration.");
+        };
         const previewBtn = cbActions.createEl("button", { text: "👁️ Generate Live Preview" });
         let isPreviewOpen = false;
         const previewContainer = codeblockCard.createDiv({ style: "display:none; margin-top:15px; padding-top:15px; border-top:1px dashed var(--background-modifier-border);" });
 
-        previewBtn.onclick = async () => {
+        previewBtn.onclick = () => {
             isPreviewOpen = !isPreviewOpen;
             if (isPreviewOpen) {
                 previewContainer.setCssStyles({ display: "block" });
                 previewBtn.setText("Hide Preview");
-                const processor = new HealthDashboardProcessor(this.app, this.plugin.settings, () => this.plugin.syncTodayHealth());
-                await processor.render("", previewContainer);
+                const processor = new HealthDashboardProcessor(this.app, this.plugin.settings, () => {
+                    this.plugin.syncTodayHealth().catch(error => console.error("[Health Connect] Dashboard sync failed:", error));
+                });
+                processor.render("", previewContainer).catch(reportRenderError);
             } else {
                 previewContainer.setCssStyles({ display: "none" });
                 previewBtn.setText("👁️ Generate Live Preview");
@@ -167,14 +174,14 @@ export class HealthSettingsTab extends PluginSettingTab {
                         const opt = aggSelect.createEl('option', { value: v, text: l });
                         if (card.agg === v) opt.selected = true;
                     });
-                    aggSelect.onchange = async () => { card.agg = aggSelect.value as any; await this.plugin.saveSettings(); };
+                    aggSelect.onchange = async () => { card.agg = aggSelect.value as DashboardCard["agg"]; await this.plugin.saveSettings(); };
 
                     const chartSelect = row.createEl('select', { style: 'flex:1.2; min-width:85px;' });
                     [['line', 'Line Chart'], ['bar', 'Bar Chart'], ['none', 'No Chart']].forEach(([v, l]) => {
                         const opt = chartSelect.createEl('option', { value: v, text: l });
                         if (card.chartType === v) opt.selected = true;
                     });
-                    chartSelect.onchange = async () => { card.chartType = chartSelect.value as any; await this.plugin.saveSettings(); };
+                    chartSelect.onchange = async () => { card.chartType = chartSelect.value as DashboardCard["chartType"]; await this.plugin.saveSettings(); };
 
                     const groupInput = row.createEl('input', { type: 'text', value: card.chartGroup || 'Health' });
                     groupInput.setCssStyles({ flex: '1.2', minWidth: '75px' });
@@ -204,7 +211,7 @@ export class HealthSettingsTab extends PluginSettingTab {
                         cards[index - 1] = card;
                         cards[index] = temp;
                         await this.plugin.saveSettings();
-                        renderCardsTable();
+                        renderCardsTable().catch(reportRenderError);
                     };
 
                     const downBtn = btnContainer.createEl('button', { text: '↓' });
@@ -214,7 +221,7 @@ export class HealthSettingsTab extends PluginSettingTab {
                         cards[index + 1] = card;
                         cards[index] = temp;
                         await this.plugin.saveSettings();
-                        renderCardsTable();
+                        renderCardsTable().catch(reportRenderError);
                     };
 
                     const delBtn = btnContainer.createEl('button', { text: '🗑' });
@@ -222,7 +229,7 @@ export class HealthSettingsTab extends PluginSettingTab {
                     delBtn.onclick = async () => {
                         cards.splice(index, 1);
                         await this.plugin.saveSettings();
-                        renderCardsTable();
+                        renderCardsTable().catch(reportRenderError);
                     };
                 });
             }
@@ -234,7 +241,7 @@ export class HealthSettingsTab extends PluginSettingTab {
                 const addBtn = addMetricContainer.createEl('button', { text: '+ Add Metric Card', cls: 'mod-cta' });
                 addBtn.onclick = () => {
                     this.isAddingMetric = true;
-                    renderCardsTable();
+                    renderCardsTable().catch(reportRenderError);
                 };
             } else {
                 const addRow = addMetricContainer.createDiv({ style: 'display:flex; gap:8px; align-items:center;' });
@@ -252,8 +259,8 @@ export class HealthSettingsTab extends PluginSettingTab {
                     const defaultLabel = selectedKey.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
                     
                     let defaultUnit = '';
-                    let defaultAgg: any = 'average';
-                    let defaultChart: any = 'line';
+                    let defaultAgg: DashboardCard["agg"] = 'average';
+                    let defaultChart: DashboardCard["chartType"] = 'line';
                     let defaultColor = '#6366f1';
 
                     if (selectedKey === 'Sleep_hours') { defaultUnit = 'hrs'; defaultColor = '#10b981'; }
@@ -299,7 +306,7 @@ export class HealthSettingsTab extends PluginSettingTab {
             }
         };
 
-        renderCardsTable();
+        renderCardsTable().catch(reportRenderError);
 
         // ==========================================
         // SECTION: 🧮 Custom Calculated Metrics (Formula Builder)
@@ -361,8 +368,8 @@ export class HealthSettingsTab extends PluginSettingTab {
                     delBtn.onclick = async () => {
                         calcs.splice(idx, 1);
                         await this.plugin.saveSettings();
-                        renderFormulasTable();
-                        renderCardsTable();
+                        renderFormulasTable().catch(reportRenderError);
+                        renderCardsTable().catch(reportRenderError);
                     };
                 });
             }
@@ -374,7 +381,7 @@ export class HealthSettingsTab extends PluginSettingTab {
                 const createBtn = addFormulaSection.createEl('button', { text: '+ Create Calculated Metric', cls: 'mod-cta' });
                 createBtn.onclick = () => {
                     this.isCreatingFormula = true;
-                    renderFormulasTable();
+                    renderFormulasTable().catch(reportRenderError);
                 };
             } else {
                 const formBox = addFormulaSection.createDiv({ style: 'display:flex; flex-direction:column; gap:10px;' });
@@ -468,7 +475,7 @@ export class HealthSettingsTab extends PluginSettingTab {
                     const key = keyIn.value.trim();
                     const formula = formulaIn.value.trim();
                     const unit = unitIn.value.trim();
-                    const agg = aggIn.value as any;
+                    const agg = aggIn.value as DashboardCard["agg"];
                     const writeToNote = writeBackCheck.checked;
 
                     if (!label || !key || !formula) {
@@ -517,19 +524,19 @@ export class HealthSettingsTab extends PluginSettingTab {
                     await this.plugin.saveSettings();
                     this.isCreatingFormula = false;
                     new Notice(`Created calculated metric '${label}' 🧮`);
-                    renderFormulasTable();
-                    renderCardsTable();
+                    renderFormulasTable().catch(reportRenderError);
+                    renderCardsTable().catch(reportRenderError);
                 };
 
                 const cancelBtn = actionRow.createEl('button', { text: 'Cancel' });
                 cancelBtn.onclick = () => {
                     this.isCreatingFormula = false;
-                    renderFormulasTable();
+                    renderFormulasTable().catch(reportRenderError);
                 };
             }
         };
 
-        renderFormulasTable();
+        renderFormulasTable().catch(reportRenderError);
 
         // ==========================================
         // SECTION: 📁 Watched Folder JSON Ingestion (Offline / Apple Health / Custom)
@@ -766,7 +773,7 @@ export class HealthSettingsTab extends PluginSettingTab {
             .setButtonText(isConnected ? "Re-authorize Google" : "Connect Google Account")
             .setCta()
             .onClick(() => {
-                this.plugin.oauthService.startOAuthFlow(true);
+                this.plugin.authorizeGoogleHealth();
             })
         );
 

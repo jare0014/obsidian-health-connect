@@ -164,10 +164,10 @@ export class HealthHubModal extends Modal {
             });
         };
 
-        catNutrition.onclick = () => { this.activeCategory = 'nutrition'; renderContent(); };
-        catWorkout.onclick = () => { this.activeCategory = 'workout'; renderContent(); };
-        catMindfulness.onclick = () => { this.activeCategory = 'mindfulness'; renderContent(); };
-        catSleep.onclick = () => { this.activeCategory = 'sleep'; renderContent(); };
+        catNutrition.onclick = () => { this.activeCategory = 'nutrition'; renderSelectedTab(); };
+        catWorkout.onclick = () => { this.activeCategory = 'workout'; renderSelectedTab(); };
+        catMindfulness.onclick = () => { this.activeCategory = 'mindfulness'; renderSelectedTab(); };
+        catSleep.onclick = () => { this.activeCategory = 'sleep'; renderSelectedTab(); };
 
         const mainContainer = contentEl.createDiv({ cls: "health-main-content" });
 
@@ -194,9 +194,9 @@ export class HealthHubModal extends Modal {
             });
         };
 
-        tabLog.onclick = () => { this.activeTab = 'log'; renderContent(); };
-        tabHistory.onclick = () => { this.activeTab = 'history'; renderContent(); };
-        tabRegistry.onclick = () => { this.activeTab = 'registry'; renderContent(); };
+        tabLog.onclick = () => { this.activeTab = 'log'; renderSelectedTab(); };
+        tabHistory.onclick = () => { this.activeTab = 'history'; renderSelectedTab(); };
+        tabRegistry.onclick = () => { this.activeTab = 'registry'; renderSelectedTab(); };
 
         const renderContent = async () => {
             mainContainer.empty();
@@ -210,6 +210,13 @@ export class HealthHubModal extends Modal {
             } else if (this.activeTab === 'registry') {
                 await this.renderRegistryTab(mainContainer);
             }
+        };
+
+        const renderSelectedTab = () => {
+            renderContent().catch(error => {
+                console.error("[Health Connect] Could not render the activity hub:", error);
+                new Notice("[Health Connect] Could not render the activity hub.");
+            });
         };
 
         await renderContent();
