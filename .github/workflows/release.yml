@@ -72,6 +72,9 @@ jobs:
         run: npm run build:public
 
       - name: Run unit tests
+        env:
+          # Sleep fixtures use Central Time and assert local wake times.
+          TZ: America/Chicago
         run: npm test
 
       - name: Check release assets
