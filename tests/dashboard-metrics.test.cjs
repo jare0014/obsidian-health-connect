@@ -9,6 +9,11 @@ const ts = require('typescript');
 // popout-safe calls like window.setTimeout() resolve in Node tests.
 if (!globalThis.window) globalThis.window = globalThis;
 
+const localExtractorsPath = path.join(__dirname, '../src/extractors/localExtractors.ts');
+const defaultExtractorsPath = path.join(__dirname, '../src/extractors/defaultExtractors.ts');
+const hasLocalExtractors = fs.existsSync(localExtractorsPath);
+const localExtractorTestOptions = { skip: !hasLocalExtractors && 'Requires the optional local extractors' };
+
 // Helper to load and compile TS modules targeting ES2022 in the current execution context
 function loadTsModule(filePath, mockRequire) {
     const src = fs.readFileSync(filePath, 'utf8');
@@ -162,9 +167,7 @@ const { HealthDashboardProcessor } = loadTsModule(
             return { SvgCharts };
         }
         if (id === '../extractors/activeExtractors') {
-            const extractorsPath = fs.existsSync(path.join(__dirname, '../src/extractors/localExtractors.ts'))
-                ? path.join(__dirname, '../src/extractors/localExtractors.ts')
-                : path.join(__dirname, '../src/extractors/defaultExtractors.ts');
+            const extractorsPath = hasLocalExtractors ? localExtractorsPath : defaultExtractorsPath;
             return loadTsModule(extractorsPath, () => ({}));
         }
         return {};
@@ -498,13 +501,16 @@ test('HealthSettings provides unmapped biometrics in healthSyncConfig and suppor
     assert.equal(DEFAULT_SETTINGS.healthSyncConfig.blood_pressure.key, 'blood_pressure');
 });
 
-test('localReconcileWorkouts reconciles focus timers and watch sessions without double counting', async () => {
-    const extractorsPath = fs.existsSync(path.join(__dirname, '../src/extractors/localExtractors.ts'))
-        ? path.join(__dirname, '../src/extractors/localExtractors.ts')
-        : path.join(__dirname, '../src/extractors/defaultExtractors.ts');
-    const { localReconcileWorkouts } = loadTsModule(extractorsPath, () => ({}));
+test('public extractors defer metric lookup and preserve synced workout data', async () => {
+    const { localExtractMetric, localReconcileWorkouts } = loadTsModule(defaultExtractorsPath, () => ({}));
+    const file = { basename: '2026-10-05' };
+    const data = { workout: 'Walking (15m)', active_minutes: 15 };
+    assert.equal(localExtractMetric(file, 'workout', '', data), null);
+    assert.equal(await localReconcileWorkouts(file, data), data);
+});
 
-    if (typeof localReconcileWorkouts !== 'function') return;
+test('localReconcileWorkouts reconciles focus timers and watch sessions without double counting', localExtractorTestOptions, async () => {
+    const { localReconcileWorkouts } = loadTsModule(localExtractorsPath, () => ({}));
 
     const mockNoteContent = `---
 date: 2026-10-05
@@ -549,12 +555,8 @@ active_minutes: 14
     assert.equal(reconciled.active_minutes, 14);
 });
 
-test('localExtractMetric extracts meditation focus log duration accounting for pauses and rejecting cancelled', async () => {
-    const extractorsPath = fs.existsSync(path.join(__dirname, '../src/extractors/localExtractors.ts'))
-        ? path.join(__dirname, '../src/extractors/localExtractors.ts')
-        : path.join(__dirname, '../src/extractors/defaultExtractors.ts');
-    const { localExtractMetric } = loadTsModule(extractorsPath, () => ({}));
-    if (typeof localExtractMetric !== 'function') return;
+test('localExtractMetric extracts meditation focus log duration accounting for pauses and rejecting cancelled', localExtractorTestOptions, async () => {
+    const { localExtractMetric } = loadTsModule(localExtractorsPath, () => ({}));
 
     const mockContent = `
 ### Focus Log
@@ -566,12 +568,8 @@ test('localExtractMetric extracts meditation focus log duration accounting for p
     assert.equal(val, 13);
 });
 
-test('localReconcileWorkouts consolidates multi-segment same-title focus sessions and deducts unresumed pauses', async () => {
-    const extractorsPath = fs.existsSync(path.join(__dirname, '../src/extractors/localExtractors.ts'))
-        ? path.join(__dirname, '../src/extractors/localExtractors.ts')
-        : path.join(__dirname, '../src/extractors/defaultExtractors.ts');
-    const { localReconcileWorkouts } = loadTsModule(extractorsPath, () => ({}));
-    if (typeof localReconcileWorkouts !== 'function') return;
+test('localReconcileWorkouts consolidates multi-segment same-title focus sessions and deducts unresumed pauses', localExtractorTestOptions, async () => {
+    const { localReconcileWorkouts } = loadTsModule(localExtractorsPath, () => ({}));
 
     // Segment 1: 10:37:15 to 10:52:43 (15m 28s), paused 10:44:33 to 10:50:00 (5m 27s) -> 10m net
     // Segment 2: 10:52:50 to 10:55:40 (2m 50s) -> 3m net
@@ -1219,9 +1217,9 @@ test('WorkoutDeduplicator only merges on exercise type when at least one entry i
     assert.equal(dedupedGeneric[0].durationMins, 12);
 });
 
-test('localReconcileWorkouts preserves sequential back-to-back exercise sessions of same title for Track A and Track B', async () => {
+test('localReconcileWorkouts preserves sequential back-to-back exercise sessions of same title for Track A and Track B', localExtractorTestOptions, async () => {
     const { localReconcileWorkouts } = loadTsModule(
-        path.join(__dirname, '../src/extractors/localExtractors.ts'),
+        localExtractorsPath,
         (id) => {
             if (id === 'obsidian') return { TFile: class {} };
             return {};
