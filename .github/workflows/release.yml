@@ -5,6 +5,18 @@ on:
     tags:
       - "[0-9]+.[0-9]+.[0-9]+"
 
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag with the same build inputs
+        required: true
+        type: string
+
+concurrency: release-${{ inputs.tag || github.ref_name }}
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
 permissions:
   contents: write
   id-token: write
@@ -12,12 +24,14 @@ permissions:
 
 jobs:
   release:
+    if: github.event_name == 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -29,12 +43,24 @@ jobs:
         run: |
           node <<'NODE'
           const assert = require('node:assert/strict');
-          const tag = process.env.GITHUB_REF_NAME;
+          const tag = process.env.RELEASE_TAG;
+          assert.match(tag, /^[0-9]+\.[0-9]+\.[0-9]+$/, 'Expected a numeric release tag');
           const manifest = require('./manifest.json');
           assert.equal(manifest.version, tag, 'manifest.json version must match the release tag');
           assert.equal(require('./package.json').version, tag, 'package.json version must match the release tag');
           assert.equal(require('./versions.json')[tag], manifest.minAppVersion, 'versions.json must list the release minimum Obsidian version');
           NODE
+
+      - name: Verify tagged build inputs
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          release_ref="refs/tags/$RELEASE_TAG"
+          git rev-parse --verify "$release_ref^{commit}" > /dev/null
+          git merge-base --is-ancestor "$release_ref" HEAD
+          if ! git diff --quiet "$release_ref" HEAD -- . ':(exclude).github/workflows/release.yml'; then
+            echo "The release tag and workflow ref must have identical build inputs." >&2
+            exit 1
+          fi
 
       - name: Install dependencies
         run: npm ci
@@ -69,7 +95,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" main.js manifest.json styles.css \
+          gh release create "$RELEASE_TAG" main.js manifest.json styles.css \
             --verify-tag \
-            --title "$GITHUB_REF_NAME" \
+            --title "$RELEASE_TAG" \
             --generate-notes
