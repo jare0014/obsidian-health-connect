@@ -244,10 +244,10 @@ export class GoogleOAuthService {
             });
 
             let res: any;
-            let timeoutId: ReturnType<typeof setTimeout> | undefined;
+            let timeoutId: number | undefined;
             try {
                 const timeoutPromise = new Promise<never>((_, reject) => {
-                    timeoutId = setTimeout(() => reject(new Error("Token refresh timed out after 12000ms")), 12000);
+                    timeoutId = window.setTimeout(() => reject(new Error("Token refresh timed out after 12000ms")), 12000);
                 });
                 res = await Promise.race([
                     requestUrl({
@@ -268,7 +268,7 @@ export class GoogleOAuthService {
                 this.lastAuthError = this.sanitizeErrorText(parsedMsg, [clientSecret, refreshToken]);
                 return "";
             } finally {
-                if (timeoutId !== undefined) clearTimeout(timeoutId);
+                if (timeoutId !== undefined) window.clearTimeout(timeoutId);
             }
 
             if (!res || res.status !== 200) {
@@ -614,7 +614,7 @@ export class GoogleOAuthService {
             new Notice("Opening browser for Google Health authorization...");
         });
 
-        setTimeout(() => {
+        window.setTimeout(() => {
             if (this.activeServer === server) {
                 cleanup();
             }

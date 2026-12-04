@@ -332,7 +332,7 @@ export class WorkoutSyncService {
 
             if (isSpuriousNonExercise) {
                 if (remainingCloud.id && typeof this.healthService?.deleteHealthDataPoint === "function") {
-                    console.log(`[Health Connect] Deleting spurious cloud workout from Google Health: ${remainingCloud.title} (${remainingCloud.durationMins}m)`, remainingCloud.id);
+                    console.debug(`[Health Connect] Deleting spurious cloud workout from Google Health: ${remainingCloud.title} (${remainingCloud.durationMins}m)`, remainingCloud.id);
                     await this.healthService.deleteHealthDataPoint("exercise", remainingCloud.id);
                 }
                 continue;

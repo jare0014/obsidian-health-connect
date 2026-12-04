@@ -137,8 +137,8 @@ export default class HealthConnectPlugin extends Plugin {
         this.registerEvent(
             this.app.vault.on("create", async (file) => {
                 if (file instanceof TFile && this.appleHealthService.isTargetDropFile(file)) {
-                    console.log(`[Health Connect] Detected new Apple Health drop: ${file.path}`);
-                    setTimeout(async () => {
+                    console.debug(`[Health Connect] Detected new Apple Health drop: ${file.path}`);
+                    window.setTimeout(async () => {
                         const success = await this.appleHealthService.processFile(file);
                         if (success) {
                             new Notice(`[Health Connect] Ingested Apple Health file: ${file.name} 🍎`);
@@ -150,19 +150,19 @@ export default class HealthConnectPlugin extends Plugin {
 
         // Background Check on Startup (Apple Health)
         if (this.settings.enableAppleHealthIngest) {
-            setTimeout(async () => {
+            window.setTimeout(async () => {
                 await this.appleHealthService.scanAndIngestDropFolder();
             }, 3000);
         }
 
         // Auto-Sync on Startup (Google Health)
         if (this.settings.autoSyncOnStartup && this.isCurrentDeviceAutoSyncOwner()) {
-            setTimeout(async () => {
+            window.setTimeout(async () => {
                 if (!this.settings.autoSyncOnStartup || !this.isCurrentDeviceAutoSyncOwner()) {
                     return;
                 }
                 if (this.oauthService.isConnected()) {
-                    console.log("[Health Connect] Executing startup Google Health sync...");
+                    console.debug("[Health Connect] Executing startup Google Health sync...");
                     const today = new Date();
                     const year = today.getFullYear();
                     const month = String(today.getMonth() + 1).padStart(2, '0');
@@ -259,7 +259,7 @@ export default class HealthConnectPlugin extends Plugin {
                     return;
                 }
                 if (this.oauthService.isConnected()) {
-                    console.log("[Health Connect] Executing periodic background Google Health sync...");
+                    console.debug("[Health Connect] Executing periodic background Google Health sync...");
                     const today = new Date();
                     const year = today.getFullYear();
                     const month = String(today.getMonth() + 1).padStart(2, '0');
@@ -540,7 +540,7 @@ export default class HealthConnectPlugin extends Plugin {
             }
 
             // Yield control to Electron event loop between dates to prevent UI freezing
-            await new Promise(resolve => setTimeout(resolve, 80));
+            await new Promise(resolve => window.setTimeout(resolve, 80));
         }
 
         notice.hide();

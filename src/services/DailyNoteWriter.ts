@@ -122,7 +122,7 @@ export class DailyNoteWriter {
             const pendingChanges = this.computeFrontmatterUpdates(currentFm, data, options);
 
             if (pendingChanges.hasChanges) {
-                console.log(`[Obsidian Health Connect] 📝 Updating Daily Note Frontmatter (${dateStr}):`, pendingChanges.updates);
+                console.debug(`[Obsidian Health Connect] 📝 Updating Daily Note Frontmatter (${dateStr}):`, pendingChanges.updates);
                 await this.app.fileManager.processFrontMatter(file, (fm) => {
                     const fmChanges = this.computeFrontmatterUpdates(fm, data, options);
                     for (const [k, nextVal] of Object.entries(fmChanges.updates)) {
@@ -227,7 +227,7 @@ export class DailyNoteWriter {
         const initialContent = await this.resolveTemplateContent(dateStr);
         try {
             file = await this.app.vault.create(targetPath, initialContent);
-            console.log(`[Health Connect] ✨ Created new daily note at ${targetPath}`);
+            console.debug(`[Health Connect] ✨ Created new daily note at ${targetPath}`);
             return file;
         } catch (e) {
             console.error(`[Health Connect] Failed to create daily note at ${targetPath}:`, e);

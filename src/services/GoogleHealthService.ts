@@ -73,17 +73,17 @@ export class GoogleHealthService {
         options: { method?: string; headers?: Record<string, string>; body?: string } = {},
         timeoutMs: number = 12000
     ): Promise<HttpResponseLike | null> {
-        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        let timeoutId: number | undefined;
         try {
             const timeoutPromise = new Promise<never>((_, reject) => {
-                timeoutId = setTimeout(() => reject(new Error(`Request timed out after ${timeoutMs}ms`)), timeoutMs);
+                timeoutId = window.setTimeout(() => reject(new Error(`Request timed out after ${timeoutMs}ms`)), timeoutMs);
             });
             return await Promise.race([this.sendRequest(url, options), timeoutPromise]);
         } catch (e) {
             console.warn(`[HealthService] Request to ${url} timed out or failed:`, e);
             return null;
         } finally {
-            if (timeoutId !== undefined) clearTimeout(timeoutId);
+            if (timeoutId !== undefined) window.clearTimeout(timeoutId);
         }
     }
 

@@ -41,12 +41,12 @@ export class AppleHealthIngestService {
      */
     public async scanAndIngestDropFolder(): Promise<number> {
         if (!this.settings.enableAppleHealthIngest) {
-            console.log("[AppleHealthIngest] Ingestion is disabled in settings.");
+            console.debug("[AppleHealthIngest] Ingestion is disabled in settings.");
             return 0;
         }
 
         if (this.isScanning) {
-            console.log("[AppleHealthIngest] Scan already in progress.");
+            console.debug("[AppleHealthIngest] Scan already in progress.");
             return 0;
         }
 
@@ -58,14 +58,14 @@ export class AppleHealthIngestService {
             const dropFolder = this.app.vault.getAbstractFileByPath(dropFolderPath);
 
             if (!dropFolder || !(dropFolder instanceof TFolder)) {
-                console.log(`[AppleHealthIngest] Drop folder '${dropFolderPath}' does not exist yet.`);
+                console.debug(`[AppleHealthIngest] Drop folder '${dropFolderPath}' does not exist yet.`);
                 return 0;
             }
 
             const jsonFiles: TFile[] = [];
             this.collectJsonFiles(dropFolder, jsonFiles);
 
-            console.log(`[AppleHealthIngest] Found ${jsonFiles.length} pending JSON file(s) in '${dropFolderPath}'.`);
+            console.debug(`[AppleHealthIngest] Found ${jsonFiles.length} pending JSON file(s) in '${dropFolderPath}'.`);
 
             for (const file of jsonFiles) {
                 const success = await this.processFile(file);
@@ -125,7 +125,7 @@ export class AppleHealthIngestService {
             // Write each day's metrics into the corresponding daily note
             for (const [dateStr, metrics] of Object.entries(dailyDataMap)) {
                 await this.noteWriter.writeData(dateStr, metrics, false);
-                console.log(`[AppleHealthIngest] Ingested ${Object.keys(metrics).length} metric(s) for ${dateStr} from ${file.name}`);
+                console.debug(`[AppleHealthIngest] Ingested ${Object.keys(metrics).length} metric(s) for ${dateStr} from ${file.name}`);
             }
 
             // Auto-archive or rename file if enabled
@@ -341,7 +341,7 @@ export class AppleHealthIngestService {
             const targetPath = normalizePath(`${archiveFolderPath}/${file.basename}_${timestamp}.json`);
 
             await this.app.fileManager.renameFile(file, targetPath);
-            console.log(`[AppleHealthIngest] 📦 Archived processed file to: ${targetPath}`);
+            console.debug(`[AppleHealthIngest] 📦 Archived processed file to: ${targetPath}`);
         } catch (error) {
             console.error(`[AppleHealthIngest] Failed to archive file ${file.path}:`, error);
         }

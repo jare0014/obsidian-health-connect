@@ -5,6 +5,10 @@ const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
 
+// Obsidian runs plugins in a browser window; alias window to globalThis so
+// popout-safe calls like window.setTimeout() resolve in Node tests.
+if (!globalThis.window) globalThis.window = globalThis;
+
 // Helper to load and compile TS modules targeting ES2022 in the current execution context
 function loadTsModule(filePath, mockRequire) {
     const src = fs.readFileSync(filePath, 'utf8');
@@ -3161,7 +3165,6 @@ test('HealthConnectPlugin loadSettings/saveSettings isolate fresh vaults and saf
 test('escapeHtml escapes XSS payloads and localhost OAuth callback escapes HTML responses with UTF-8 Content-Type', async () => {
     let requestHandler = null;
     const prevWindow = global.window;
-    const prevSetTimeout = global.setTimeout;
 
     const { escapeHtml, GoogleOAuthService } = loadTsModule(
         path.join(__dirname, '../src/services/GoogleOAuthService.ts'),
@@ -3215,9 +3218,9 @@ test('escapeHtml escapes XSS payloads and localhost OAuth callback escapes HTML 
                     };
                 }
             } : {},
-            open() {}
+            open() {},
+            setTimeout: () => 0
         };
-        global.setTimeout = () => 0;
 
         const settings = {
             clientId: '<svg onload=1>',
@@ -3262,7 +3265,6 @@ test('escapeHtml escapes XSS payloads and localhost OAuth callback escapes HTML 
         assert.ok(exchangeErrorRes.body.includes('&lt;svg onload=1&gt;'));
     } finally {
         global.window = prevWindow;
-        global.setTimeout = prevSetTimeout;
     }
 });
 

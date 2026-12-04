@@ -674,7 +674,7 @@ export class HealthSettingsTab extends PluginSettingTab {
                         btn.setButtonText("Scanning... ⏳");
                         const count = await this.plugin.appleHealthService.scanAndIngestDropFolder();
                         btn.setButtonText(count > 0 ? `Ingested ${count} File(s) 🟢` : "No New Files Found");
-                        setTimeout(() => { btn.setButtonText("Scan & Ingest Drop Folder 📁"); }, 3000);
+                        window.setTimeout(() => { btn.setButtonText("Scan & Ingest Drop Folder 📁"); }, 3000);
                     })
                 );
 
@@ -782,7 +782,7 @@ export class HealthSettingsTab extends PluginSettingTab {
                     new Notice(`Connection failed: ${res.message}`);
                     btn.setButtonText("Failed 🔴");
                 }
-                setTimeout(() => { btn.setButtonText("Test Connection"); }, 3000);
+                window.setTimeout(() => { btn.setButtonText("Test Connection"); }, 3000);
             })
         );
 
@@ -1282,7 +1282,7 @@ export class HealthSettingsTab extends PluginSettingTab {
             try {
                 await this.plugin.syncHealthHistory(backfillDays);
                 runBfBtn.setText("Backfill Completed! 🟢");
-                setTimeout(() => {
+                window.setTimeout(() => {
                     runBfBtn.disabled = false;
                     runBfBtn.setText(`Run Backfill (Past ${backfillDays} Days) ⏳`);
                 }, 4000);
