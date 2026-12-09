@@ -763,9 +763,9 @@ export class HealthSettingsTab extends PluginSettingTab {
     }
 
     private refreshTab(): void {
-        const tabWithUpdate = this as HealthSettingsTab & { update?: () => void };
-        if (typeof tabWithUpdate.update === "function" && this.getSettingDefinitions().length > 0) {
-            tabWithUpdate.update();
+        const updateFn: unknown = Reflect.get(this, "update");
+        if (typeof updateFn === "function" && this.getSettingDefinitions().length > 0) {
+            (updateFn as () => void).call(this);
         } else {
             this.display();
         }
