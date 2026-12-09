@@ -1,4 +1,4 @@
-import { App, Modal, Setting, Notice, TFile } from "obsidian";
+import { App, Modal, Setting, Notice } from "obsidian";
 import HealthConnectPlugin from "../main";
 import { splitWorkoutEntries } from "../services/WorkoutDeduplicator";
 import { parseNutritionLogTime } from "../services/NutritionLogTime";
@@ -885,7 +885,7 @@ export class HealthHubModal extends Modal {
         } else if (this.activeCategory === 'sleep') {
             loading.setText("Fetching sleep history... ⏳");
             const now = new Date();
-            const sleepRecords: Array<{ dateStr: string; sleepHours?: string; deepSleep?: string; score?: any }> = [];
+            const sleepRecords: Array<{ dateStr: string; sleepHours?: string | number; deepSleep?: string | number; score?: string | number }> = [];
 
             for (let i = 0; i < Math.min(this.historyDays, 7); i++) {
                 const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);

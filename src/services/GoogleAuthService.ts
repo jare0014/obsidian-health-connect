@@ -12,14 +12,19 @@ export class GoogleAuthService {
         this.saveSettings = saveSettings;
     }
 
-    private parseResponseJson(res: RequestUrlResponse): any {
+    private isRecord(value: unknown): value is Record<string, unknown> {
+        return typeof value === "object" && value !== null && !Array.isArray(value);
+    }
+
+    private parseResponseJson(res: RequestUrlResponse): Record<string, unknown> | null {
         try {
-            if (res.json !== undefined) return res.json;
+            if (this.isRecord(res.json)) return res.json;
         } catch {
             // fall through to text parse
         }
         try {
-            return res.text ? JSON.parse(res.text) : null;
+            const parsed: unknown = res.text ? JSON.parse(res.text) : null;
+            return this.isRecord(parsed) ? parsed : null;
         } catch {
             return null;
         }
@@ -51,13 +56,18 @@ export class GoogleAuthService {
 
     public async parseAndApplyCredentialsJson(jsonText: string): Promise<boolean> {
         try {
-            const parsed = JSON.parse(jsonText);
-            const client = parsed.web || parsed.installed || parsed;
+            const parsed: unknown = JSON.parse(jsonText);
+            if (!this.isRecord(parsed)) {
+                throw new Error("Invalid credentials JSON");
+            }
+            const client = this.isRecord(parsed.web)
+                ? parsed.web
+                : (this.isRecord(parsed.installed) ? parsed.installed : parsed);
 
-            if (client.client_id) {
+            if (typeof client.client_id === "string") {
                 this.settings.clientId = client.client_id;
             }
-            if (client.client_secret) {
+            if (typeof client.client_secret === "string") {
                 this.settings.clientSecret = client.client_secret;
             }
             this.settings.rawCredentialsJson = jsonText;
@@ -101,14 +111,18 @@ export class GoogleAuthService {
             }
 
             const data = this.parseResponseJson(res);
-            if (!data) {
+            if (!data || typeof data.access_token !== "string") {
                 new Notice("Failed to parse token response from Google Health.");
                 return false;
             }
+            const expiresIn = typeof data.expires_in === "number" ? data.expires_in : 3600;
+            const refreshToken = typeof data.refresh_token === "string"
+                ? data.refresh_token
+                : this.settings.tokens.refreshToken;
             this.settings.tokens = {
                 accessToken: data.access_token,
-                refreshToken: data.refresh_token || this.settings.tokens.refreshToken,
-                expiresAt: Date.now() + (data.expires_in * 1000)
+                refreshToken,
+                expiresAt: Date.now() + (expiresIn * 1000)
             };
 
             await this.storeSecret("health-connect-refresh-token", this.settings.tokens.refreshToken || "");
@@ -153,9 +167,10 @@ export class GoogleAuthService {
             }
 
             const data = this.parseResponseJson(res);
-            if (!data) return null;
+            if (!data || typeof data.access_token !== "string") return null;
+            const expiresIn = typeof data.expires_in === "number" ? data.expires_in : 3600;
             this.settings.tokens.accessToken = data.access_token;
-            this.settings.tokens.expiresAt = Date.now() + (data.expires_in * 1000);
+            this.settings.tokens.expiresAt = Date.now() + (expiresIn * 1000);
             await this.saveSettings();
             return data.access_token;
         } catch (e) {
@@ -178,8 +193,9 @@ export class GoogleAuthService {
                 return { ok: true, message: "Connection verified! All read/write scopes active." };
             }
             return { ok: false, message: `Token validation returned status ${res.status}` };
-        } catch (e: any) {
-            return { ok: false, message: `Network error: ${e?.message || String(e)}` };
+        } catch (e: unknown) {
+            const msg = e instanceof Error ? e.message : String(e);
+            return { ok: false, message: `Network error: ${msg}` };
         }
     }
 
@@ -188,22 +204,22 @@ export class GoogleAuthService {
     }
 
     private async storeSecret(key: string, value: string): Promise<void> {
-        const anyApp = this.app as any;
-        if (anyApp.secretStorage && typeof anyApp.secretStorage.setSecret === 'function') {
+        const secretStorage = (this.app as Partial<App>).secretStorage;
+        if (secretStorage && typeof secretStorage.setSecret === 'function') {
             try {
-                await anyApp.secretStorage.setSecret(key, value);
-            } catch (e) {
+                await Promise.resolve(secretStorage.setSecret(key, value));
+            } catch {
                 // Fallback to in-memory plugin settings
             }
         }
     }
 
     private async getSecret(key: string): Promise<string | null> {
-        const anyApp = this.app as any;
-        if (anyApp.secretStorage && typeof anyApp.secretStorage.getSecret === 'function') {
+        const secretStorage = (this.app as Partial<App>).secretStorage;
+        if (secretStorage && typeof secretStorage.getSecret === 'function') {
             try {
-                return await anyApp.secretStorage.getSecret(key);
-            } catch (e) {
+                return await Promise.resolve(secretStorage.getSecret(key));
+            } catch {
                 return null;
             }
         }

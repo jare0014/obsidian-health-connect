@@ -6,7 +6,6 @@ import { DailyNoteWriter } from "./services/DailyNoteWriter";
 import { MetaBindService } from "./services/MetaBindService";
 import { AppleHealthIngestService } from "./services/AppleHealthIngestService";
 import { HealthDashboardProcessor } from "./views/HealthDashboardProcessor";
-import { FoodLoggerModal } from "./views/FoodLoggerModal";
 import { HealthHubModal, HealthHubTab, HealthHubCategory } from "./views/HealthHubModal";
 import { HealthSettingsTab } from "./settings/HealthSettingsTab";
 import { WorkoutSyncService } from "./services/WorkoutSyncService";

@@ -2,6 +2,50 @@ import { requestUrl, RequestUrlResponse } from "obsidian";
 import { GoogleAuthService } from "./GoogleAuthService";
 import { SleepData, VitalData, NutritionData, FoodItem } from "../models/HealthTypes";
 
+interface FitnessSession {
+    startTimeMillis?: string;
+    endTimeMillis?: string;
+}
+
+interface FitnessSessionsResponse {
+    session?: FitnessSession[];
+}
+
+interface FitnessAggregateResponse {
+    bucket?: Array<{
+        dataset?: Array<{
+            point?: Array<{
+                dataTypeName?: string;
+                value?: Array<{
+                    fpVal?: number;
+                    mapVal?: Array<{
+                        key?: string;
+                        value?: { fpVal?: number };
+                    }>;
+                }>;
+            }>;
+        }>;
+    }>;
+}
+
+interface NutritionNutrientEntry {
+    nutrient: string;
+    quantity: { grams: number };
+}
+
+interface NutritionLogPayload {
+    interval: {
+        startTime: string;
+        endTime: string;
+        startUtcOffset: string;
+        endUtcOffset: string;
+    };
+    foodDisplayName: string;
+    nutrients: NutritionNutrientEntry[];
+    mealType: string;
+    energy?: { kcal: number };
+}
+
 export class GoogleHealthApi {
     private auth: GoogleAuthService;
 
@@ -9,14 +53,16 @@ export class GoogleHealthApi {
         this.auth = auth;
     }
 
-    private parseResponseJson(res: RequestUrlResponse): any {
+    private parseResponseJson<T>(res: RequestUrlResponse): T | null {
         try {
-            if (res.json !== undefined) return res.json;
+            if (res.json !== undefined && res.json !== null && typeof res.json === "object") {
+                return res.json as T;
+            }
         } catch {
             // fall through to text parse
         }
         try {
-            return res.text ? JSON.parse(res.text) : null;
+            return res.text ? (JSON.parse(res.text) as T) : null;
         } catch {
             return null;
         }
@@ -89,7 +135,7 @@ export class GoogleHealthApi {
             // General Nutrition / Caffeine / Protein / Calories / Alcohol
             // Google Health v4 exposes no alcohol-consumption data type or nutrient enum;
             // route alcohol items through nutrition-log with declared grams in foodDisplayName.
-            const nutrientsList: any[] = [];
+            const nutrientsList: NutritionNutrientEntry[] = [];
             if (food.caffeineMg) {
                 nutrientsList.push({
                     nutrient: "CAFFEINE",
@@ -105,7 +151,7 @@ export class GoogleHealthApi {
 
             const alcoholGrams = food.category === 'alcohol' || food.alcoholMg
                 ? ((food.alcoholMg || 14000) / 1000) * amount : undefined;
-            const nutritionLog: any = {
+            const nutritionLog: NutritionLogPayload = {
                 interval,
                 foodDisplayName: alcoholGrams !== undefined
                     ? `${food.name} [${Number(alcoholGrams.toFixed(6))} g alcohol]`
@@ -150,21 +196,26 @@ export class GoogleHealthApi {
         });
         if (res.status < 200 || res.status >= 300) return undefined;
 
-        const data = this.parseResponseJson(res);
+        const data = this.parseResponseJson<FitnessSessionsResponse>(res);
         if (!data) return undefined;
         const sessions = data.session || [];
         if (sessions.length === 0) return undefined;
 
-        sessions.sort((a: any, b: any) => (parseInt(b.endTimeMillis) - parseInt(b.startTimeMillis)) - (parseInt(a.endTimeMillis) - parseInt(a.startTimeMillis)));
+        const sessionDuration = (s: FitnessSession): number =>
+            (parseInt(s.endTimeMillis || "0", 10) || 0) - (parseInt(s.startTimeMillis || "0", 10) || 0);
+        sessions.sort((a, b) => sessionDuration(b) - sessionDuration(a));
         const longest = sessions[0];
 
-        const durationMs = parseInt(longest.endTimeMillis) - parseInt(longest.startTimeMillis);
+        const startMs = parseInt(longest.startTimeMillis || "0", 10);
+        const endMs = parseInt(longest.endTimeMillis || "0", 10);
+        if (!startMs || !endMs || endMs <= startMs) return undefined;
+        const durationMs = endMs - startMs;
         const totalMinutes = Math.round(durationMs / 60000);
         const hours = Math.floor(totalMinutes / 60);
         const mins = totalMinutes % 60;
         const sleepHours = `${hours}:${String(mins).padStart(2, '0')}`;
 
-        const wakeUpDate = new Date(parseInt(longest.endTimeMillis));
+        const wakeUpDate = new Date(endMs);
         const wakeUpTime = `${String(wakeUpDate.getHours()).padStart(2, '0')}:${String(wakeUpDate.getMinutes()).padStart(2, '0')}`;
 
         return {
@@ -194,7 +245,7 @@ export class GoogleHealthApi {
         });
 
         if (res.status < 200 || res.status >= 300) return undefined;
-        const data = this.parseResponseJson(res);
+        const data = this.parseResponseJson<FitnessAggregateResponse>(res);
         if (!data) return undefined;
         
         let hrvValue = 0;
@@ -241,7 +292,7 @@ export class GoogleHealthApi {
         });
 
         if (res.status < 200 || res.status >= 300) return undefined;
-        const data = this.parseResponseJson(res);
+        const data = this.parseResponseJson<FitnessAggregateResponse>(res);
         if (!data) return undefined;
 
         let caffeine = 0;

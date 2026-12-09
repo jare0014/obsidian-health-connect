@@ -2,7 +2,7 @@ import { App, TFile, Notice, normalizePath, moment } from "obsidian";
 import { HealthPluginSettings } from "../models/HealthSettings";
 import { FormulaEvaluator } from "./FormulaEvaluator";
 import { localExtractMetric, localReconcileWorkouts } from "../extractors/activeExtractors";
-import { deduplicateWorkouts, splitWorkoutEntries, parseSingleWorkoutEntry, serializeWorkouts, mergeWorkoutLists, isExerciseOrWorkoutTitle } from "./WorkoutDeduplicator";
+import { splitWorkoutEntries, parseSingleWorkoutEntry, serializeWorkouts, mergeWorkoutLists, isExerciseOrWorkoutTitle } from "./WorkoutDeduplicator";
 
 export class DailyNoteWriter {
     private app: App;

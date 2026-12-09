@@ -3573,3 +3573,139 @@ test('HealthConnectPlugin.syncDateHealth reports accurate notices on missing dev
         assert.ok(notices.some(n => /Successfully synced health data to 2026-11-29\.md 🟢/.test(n)));
     }
 });
+
+test('HealthSettingsTab exposes Obsidian 1.13 settings-search definitions and control binding without hardcoded .obsidian wording', async () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8'));
+    const readme = fs.readFileSync(path.join(__dirname, '../README.md'), 'utf8');
+    const settingsSrc = fs.readFileSync(path.join(__dirname, '../src/settings/HealthSettingsTab.ts'), 'utf8');
+
+    assert.equal(readme.split(/\r?\n/)[0], `# ${manifest.name}`);
+    assert.equal(/\.obsidian(?:-mobile)?\//.test(readme), false);
+    assert.equal(/\.obsidian(?:-mobile)?\//.test(settingsSrc), false);
+
+    let saveCount = 0;
+    let setupAutoSyncCount = 0;
+    let updateCount = 0;
+    let claimedOwnership = false;
+
+    const { HealthSettingsTab } = loadTsModule(
+        path.join(__dirname, '../src/settings/HealthSettingsTab.ts'),
+        id => id === 'obsidian' ? {
+            App: class {},
+            PluginSettingTab: class { constructor(app, plugin) { this.app = app; this.plugin = plugin; } },
+            Setting: class {
+                setName() { return this; }
+                setDesc() { return this; }
+                setHeading() { return this; }
+                addToggle() { return this; }
+                addText() { return this; }
+                addTextArea() { return this; }
+                addDropdown() { return this; }
+                addSlider() { return this; }
+                addButton() { return this; }
+                addExtraButton() { return this; }
+                setClass() { return this; }
+            },
+            Notice: class {},
+            Platform: { isDesktopApp: true, isMobileApp: false, isAndroidApp: false, isIosApp: false }
+        } : {}
+    );
+
+    const mockPlugin = {
+        settings: {
+            clientId: '',
+            clientSecret: '',
+            rawCredentialsJson: '',
+            redirectUri: 'http://localhost:8092',
+            tokens: {},
+            dailyNotesFolder: '02_Journal/01_Daily',
+            dailyNoteTemplate: '',
+            googleHealthSyncStyle: 'manual',
+            googleHealthSyncInterval: 60,
+            autoSyncOnStartup: false,
+            autoSyncOwnerDeviceId: '',
+            autoSyncOwnerLabel: '',
+            enableBidirectionalWorkouts: true,
+            enableBidirectionalMindfulness: false,
+            requestedScopes: [],
+            healthSyncConfig: {},
+            foodRegistry: [],
+            workoutRegistry: [],
+            mindfulnessRegistry: [],
+            dashboardDateRange: 14,
+            dashboardExcludeWeekends: false,
+            dashboardCards: [],
+            calculatedMetrics: [],
+            enableAppleHealthIngest: false,
+            appleHealthDropFolder: '00_Imports/Health',
+            appleHealthAutoArchive: true,
+            appleHealthArchiveFolder: '00_Imports/Health/Archive'
+        },
+        oauthService: { isConnected: () => false },
+        saveSettings: async () => { saveCount++; },
+        setupAutoSync: () => { setupAutoSyncCount++; },
+        claimAutoSyncOwnership: () => { claimedOwnership = true; return true; },
+        getDeviceId: () => 'dev-test-1'
+    };
+
+    const makeNode = (tagName = 'div', opts = {}) => {
+        const node = createMockElement(tagName, opts.cls || '');
+        if (opts.text) node.textContent = opts.text;
+        node.appendText = (t) => { node.textContent += t; };
+        node.setCssStyles = (s) => { Object.assign(node.style, s); };
+        node.createEl = (t, o = {}) => {
+            const child = makeNode(t, o);
+            node.children.push(child);
+            return child;
+        };
+        return node;
+    };
+
+    const tab = new HealthSettingsTab({ vault: { getMarkdownFiles: () => [] } }, mockPlugin);
+    tab.update = () => { updateCount++; };
+    globalThis.createFragment = (fn) => {
+        const frag = makeNode('div');
+        fn(frag);
+        return frag;
+    };
+
+    const defs = tab.getSettingDefinitions();
+    assert.ok(Array.isArray(defs) && defs.length >= 8);
+
+    const allItems = defs.flatMap(g => g.type === 'group' ? (g.items || []) : [g]);
+    const controlByKey = new Map();
+    for (const item of allItems) {
+        if (item.control && item.control.key) {
+            controlByKey.set(item.control.key, item);
+        }
+    }
+
+    const expectedKeys = [
+        'dashboardDateRange', 'dashboardExcludeWeekends', 'enableAppleHealthIngest',
+        'appleHealthDropFolder', 'appleHealthAutoArchive', 'appleHealthArchiveFolder',
+        'autoSyncOnStartup', 'enableBidirectionalWorkouts', 'dailyNotesFolder',
+        'dailyNoteTemplate', 'googleHealthSyncStyle', 'googleHealthSyncInterval'
+    ];
+    for (const key of expectedKeys) {
+        assert.ok(controlByKey.has(key), `Missing setting definition for control key: ${key}`);
+    }
+
+    // Visibility predicates respond to live settings
+    assert.equal(controlByKey.get('appleHealthDropFolder').visible(), false);
+    assert.equal(controlByKey.get('googleHealthSyncInterval').visible(), false);
+
+    await tab.setControlValue('enableAppleHealthIngest', true);
+    assert.equal(mockPlugin.settings.enableAppleHealthIngest, true);
+    assert.equal(controlByKey.get('appleHealthDropFolder').visible(), true);
+
+    await tab.setControlValue('googleHealthSyncStyle', 'automatic');
+    assert.equal(mockPlugin.settings.googleHealthSyncStyle, 'automatic');
+    assert.equal(claimedOwnership, true);
+    assert.equal(controlByKey.get('googleHealthSyncInterval').visible(), true);
+
+    await tab.setControlValue('googleHealthSyncInterval', 5);
+    assert.equal(tab.getControlValue('googleHealthSyncInterval'), 15);
+    assert.ok(saveCount >= 3);
+    assert.ok(setupAutoSyncCount >= 2);
+    assert.ok(updateCount >= 2);
+});

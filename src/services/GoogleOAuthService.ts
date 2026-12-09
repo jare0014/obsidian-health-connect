@@ -1,4 +1,4 @@
-import { App, Modal, Notice, Platform, Setting, requestUrl } from "obsidian";
+import { App, Modal, Notice, Platform, RequestUrlResponse, Setting, requestUrl } from "obsidian";
 import { HealthPluginSettings, DEFAULT_SETTINGS } from "../models/HealthSettings";
 
 export const LEGACY_SECRET_KEYS = {
@@ -41,10 +41,40 @@ export function escapeHtml(value: string): string {
         .replace(/'/g, "&#39;");
 }
 
+interface OAuthServerError {
+    code?: string;
+    message?: string;
+}
+
 interface DesktopOAuthServer {
     close: () => void;
     listen: (port: number, cb: () => void) => void;
-    on: (event: string, cb: (err: any) => void) => void;
+    on: (event: string, cb: (err: OAuthServerError) => void) => void;
+}
+
+interface IncomingOAuthRequest {
+    url?: string;
+}
+
+interface OutgoingOAuthResponse {
+    writeHead: (statusCode: number, headers?: Record<string, string>) => void;
+    end: (chunk?: string) => void;
+}
+
+interface ElectronModuleLike {
+    shell?: {
+        openExternal?: (url: string) => void;
+    };
+}
+
+interface HttpModuleLike {
+    createServer?: (handler: (req: IncomingOAuthRequest, res: OutgoingOAuthResponse) => Promise<void>) => DesktopOAuthServer;
+}
+
+type NodeRequireFn = (id: string) => unknown;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 class MobileOAuthModal extends Modal {
@@ -168,17 +198,19 @@ export class GoogleOAuthService {
         return getVaultSecretKey(this.app, baseKey);
     }
 
-    private parseResponseJson(res: any): any {
+    private parseResponseJson(res: unknown): Record<string, unknown> | null {
+        if (!isRecord(res)) return null;
         try {
-            if (res?.json && typeof res.json === "object") {
+            if (isRecord(res.json)) {
                 return res.json;
             }
         } catch {
             // fall through to text parse
         }
-        if (typeof res?.text === "string" && res.text.trim()) {
+        if (typeof res.text === "string" && res.text.trim()) {
             try {
-                return JSON.parse(res.text);
+                const parsed: unknown = JSON.parse(res.text);
+                return isRecord(parsed) ? parsed : null;
             } catch {
                 return null;
             }
@@ -186,7 +218,7 @@ export class GoogleOAuthService {
         return null;
     }
 
-    private formatOAuthErrorResponse(res: any): string {
+    private formatOAuthErrorResponse(res: unknown): string {
         const parsed = this.parseResponseJson(res);
         const errCode = typeof parsed?.error === "string" ? parsed.error.trim() : "";
         const errDesc = typeof parsed?.error_description === "string" ? parsed.error_description.trim() : "";
@@ -199,7 +231,7 @@ export class GoogleOAuthService {
         if (errDesc) {
             return errDesc;
         }
-        if (res?.status) {
+        if (isRecord(res) && typeof res.status === "number") {
             return `OAuth token refresh failed (HTTP ${res.status})`;
         }
         return "OAuth token refresh failed";
@@ -243,7 +275,7 @@ export class GoogleOAuthService {
                 grant_type: "refresh_token"
             });
 
-            let res: any;
+            let res: RequestUrlResponse;
             let timeoutId: number | undefined;
             try {
                 const timeoutPromise = new Promise<never>((_, reject) => {
@@ -259,12 +291,17 @@ export class GoogleOAuthService {
                     }),
                     timeoutPromise
                 ]);
-            } catch (err: any) {
+            } catch (err: unknown) {
                 console.error("[Health Connect] Token refresh HTTP error:", err);
-                const errRes = err?.response || err;
-                const parsedMsg = (errRes?.json || errRes?.text || errRes?.status)
+                const errObj = isRecord(err) ? err : null;
+                const errRes = errObj && isRecord(errObj.response) ? errObj.response : errObj;
+                const hasHttpInfo = Boolean(errRes && (errRes.json !== undefined || errRes.text !== undefined || errRes.status !== undefined));
+                const errMessage = err instanceof Error
+                    ? err.message
+                    : (typeof errObj?.message === "string" ? errObj.message : "");
+                const parsedMsg = hasHttpInfo
                     ? this.formatOAuthErrorResponse(errRes)
-                    : (err?.message ? `Token refresh request failed: ${err.message}` : "Token refresh request failed");
+                    : (errMessage ? `Token refresh request failed: ${errMessage}` : "Token refresh request failed");
                 this.lastAuthError = this.sanitizeErrorText(parsedMsg, [clientSecret, refreshToken]);
                 return "";
             } finally {
@@ -278,27 +315,29 @@ export class GoogleOAuthService {
             }
 
             const data = this.parseResponseJson(res);
-            if (!data?.access_token) {
+            if (!data || typeof data.access_token !== "string" || !data.access_token) {
                 this.lastAuthError = "OAuth token refresh response did not include an access_token.";
                 return "";
             }
+            const expiresIn = typeof data.expires_in === "number" ? data.expires_in : 3600;
             if (!this.settings.tokens) this.settings.tokens = {};
             this.settings.tokens.accessToken = data.access_token;
-            this.settings.tokens.expiresAt = Date.now() + ((data.expires_in || 3600) * 1000);
+            this.settings.tokens.expiresAt = Date.now() + (expiresIn * 1000);
             if (typeof data.scope === "string" && data.scope.trim()) {
                 this.settings.tokens.grantedScopes = data.scope.trim().split(/\s+/);
             }
-            if (data.refresh_token) {
+            if (typeof data.refresh_token === "string" && data.refresh_token) {
                 this.settings.tokens.refreshToken = data.refresh_token;
                 await this.setSecret(LEGACY_SECRET_KEYS.refreshToken, data.refresh_token);
             }
             await this.saveSettings();
             this.lastAuthError = "";
             return data.access_token;
-        } catch (e: any) {
+        } catch (e: unknown) {
             console.error("Token refresh failed:", e);
+            const msg = e instanceof Error ? e.message : "";
             this.lastAuthError = this.sanitizeErrorText(
-                e?.message ? `Token refresh failed: ${e.message}` : "Token refresh failed",
+                msg ? `Token refresh failed: ${msg}` : "Token refresh failed",
                 [clientSecret, refreshToken]
             );
             return "";
@@ -307,15 +346,20 @@ export class GoogleOAuthService {
 
     public async parseAndApplyCredentialsJson(jsonText: string): Promise<boolean> {
         try {
-            const parsed = JSON.parse(jsonText);
-            const client = parsed.web || parsed.installed || parsed;
+            const parsed: unknown = JSON.parse(jsonText);
+            if (!isRecord(parsed)) {
+                throw new Error("Invalid credentials JSON");
+            }
+            const client = isRecord(parsed.web)
+                ? parsed.web
+                : (isRecord(parsed.installed) ? parsed.installed : parsed);
 
-            if (client.client_id) this.settings.clientId = client.client_id.trim();
-            if (client.client_secret) {
+            if (typeof client.client_id === "string") this.settings.clientId = client.client_id.trim();
+            if (typeof client.client_secret === "string") {
                 this.settings.clientSecret = client.client_secret.trim();
                 await this.setSecret(LEGACY_SECRET_KEYS.clientSecret, client.client_secret.trim());
             }
-            if (client.redirect_uris && client.redirect_uris.length > 0) {
+            if (Array.isArray(client.redirect_uris) && typeof client.redirect_uris[0] === "string") {
                 this.settings.redirectUri = client.redirect_uris[0].trim();
             }
             this.settings.rawCredentialsJson = jsonText;
@@ -405,7 +449,7 @@ export class GoogleOAuthService {
             grant_type: "authorization_code"
         });
 
-        let tokenRes: any;
+        let tokenRes: RequestUrlResponse;
         try {
             tokenRes = await requestUrl({
                 url: "https://oauth2.googleapis.com/token",
@@ -414,12 +458,19 @@ export class GoogleOAuthService {
                 body: body.toString(),
                 throw: false
             });
-        } catch (err: any) {
-            const errText = err?.text || err?.response?.text || "";
-            const errJson = err?.json ? JSON.stringify(err.json) : "";
-            const fullErr = errText || errJson || err?.message || String(err);
+        } catch (err: unknown) {
+            const errObj = isRecord(err) ? err : null;
+            const errResp = errObj && isRecord(errObj.response) ? errObj.response : null;
+            const errText = (typeof errObj?.text === "string" ? errObj.text : "") ||
+                (typeof errResp?.text === "string" ? errResp.text : "");
+            const errJson = errObj?.json !== undefined ? JSON.stringify(errObj.json) : "";
+            const errMsg = err instanceof Error
+                ? err.message
+                : (typeof errObj?.message === "string" ? errObj.message : String(err));
+            const fullErr = errText || errJson || errMsg;
+            const status = typeof errObj?.status === "number" ? errObj.status : 500;
             console.error("[Health Connect] Token exchange HTTP error:", fullErr);
-            return { ok: false, error: fullErr, status: err?.status || 500 };
+            return { ok: false, error: fullErr, status };
         }
 
         if (!tokenRes || tokenRes.status !== 200) {
@@ -428,11 +479,18 @@ export class GoogleOAuthService {
             return { ok: false, error: errText, status: tokenRes?.status || 500 };
         }
 
-        const data = tokenRes.json;
+        const data = this.parseResponseJson(tokenRes);
+        if (!data || typeof data.access_token !== "string") {
+            return { ok: false, error: "Invalid token exchange response.", status: 500 };
+        }
+        const expiresIn = typeof data.expires_in === "number" ? data.expires_in : 3600;
+        const refreshToken = typeof data.refresh_token === "string"
+            ? data.refresh_token
+            : (this.settings.tokens?.refreshToken || "");
         this.settings.tokens = {
             accessToken: data.access_token,
-            refreshToken: data.refresh_token || this.settings.tokens?.refreshToken || "",
-            expiresAt: Date.now() + (data.expires_in * 1000),
+            refreshToken,
+            expiresAt: Date.now() + (expiresIn * 1000),
             grantedScopes: typeof data.scope === "string" && data.scope.trim()
                 ? data.scope.trim().split(/\s+/)
                 : this.settings.tokens?.grantedScopes
@@ -470,11 +528,18 @@ export class GoogleOAuthService {
         return true;
     }
 
+    private getNodeRequire(): NodeRequireFn | null {
+        const win = window as Window & { require?: NodeRequireFn };
+        if (typeof win.require === "function") return win.require;
+        if (typeof require === "function") return require as NodeRequireFn;
+        return null;
+    }
+
     private openExternalAuthUrl(authUrl: string): void {
         if (Platform.isDesktopApp) {
             try {
-                const nodeRequire = (window as any).require;
-                const electron = nodeRequire ? nodeRequire("electron") : null;
+                const nodeRequire = this.getNodeRequire();
+                const electron = nodeRequire ? (nodeRequire("electron") as ElectronModuleLike | null) : null;
                 if (electron?.shell?.openExternal) {
                     electron.shell.openExternal(authUrl);
                     return;
@@ -518,8 +583,8 @@ export class GoogleOAuthService {
             return;
         }
 
-        const nodeRequire = (window as any).require || (typeof require === "function" ? require : null);
-        const http = Platform.isDesktopApp && nodeRequire ? nodeRequire("http") : null;
+        const nodeRequire = this.getNodeRequire();
+        const http = Platform.isDesktopApp && nodeRequire ? (nodeRequire("http") as HttpModuleLike | null) : null;
         if (!http || typeof http.createServer !== "function") {
             new MobileOAuthModal(
                 this.app,
@@ -555,7 +620,7 @@ export class GoogleOAuthService {
             this.isAuthenticating = false;
         };
 
-        const server: DesktopOAuthServer = http.createServer(async (req: any, res: any) => {
+        const server: DesktopOAuthServer = http.createServer(async (req: IncomingOAuthRequest, res: OutgoingOAuthResponse) => {
             const parsedUrl = new URL(req.url || "/", `http://localhost:${listenPort}`);
             if (parsedUrl.pathname === "/favicon.ico") {
                 res.writeHead(404);
@@ -589,10 +654,11 @@ export class GoogleOAuthService {
                     res.end("<h1>Authentication Successful!</h1><p>You can close this tab and return to Obsidian.</p>");
                     cleanup();
                     new Notice("Google Health Connected Successfully! 🟢");
-                } catch (e: any) {
+                } catch (e: unknown) {
                     console.error("[Health Connect] Token exchange exception:", e);
                     cleanup();
-                    new Notice("Token exchange error: " + (e?.message || String(e)));
+                    const msg = e instanceof Error ? e.message : String(e);
+                    new Notice("Token exchange error: " + msg);
                 }
             } else {
                 res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
@@ -601,10 +667,10 @@ export class GoogleOAuthService {
             }
         });
 
-        server.on("error", (err: any) => {
+        server.on("error", (err: OAuthServerError) => {
             console.error("OAuth server error:", err);
             cleanup();
-            new Notice("OAuth Server Notice: " + (err.code === "EADDRINUSE" ? `Port ${listenPort} busy, retrying...` : err.message));
+            new Notice("OAuth Server Notice: " + (err.code === "EADDRINUSE" ? `Port ${listenPort} busy, retrying...` : (err.message || "Unknown server error")));
         });
 
         this.activeServer = server;
@@ -638,8 +704,8 @@ export class GoogleOAuthService {
             });
             if (res.status === 200) return { ok: true, message: "Google Health API connection active! 🟢" };
             return { ok: false, message: `Status code ${res.status}` };
-        } catch (e: any) {
-            return { ok: false, message: e?.message || String(e) };
+        } catch (e: unknown) {
+            return { ok: false, message: e instanceof Error ? e.message : String(e) };
         }
     }
 
@@ -654,12 +720,12 @@ export class GoogleOAuthService {
 
     public async setSecret(key: string, val: string): Promise<void> {
         const scopedKey = this.getVaultSecretKey(key);
-        const anyApp = this.app as any;
-        if (anyApp?.secretStorage && typeof anyApp.secretStorage.setSecret === 'function') {
+        const secretStorage = (this.app as Partial<App>).secretStorage;
+        if (secretStorage && typeof secretStorage.setSecret === 'function') {
             try {
-                await anyApp.secretStorage.setSecret(scopedKey, val);
+                await Promise.resolve(secretStorage.setSecret(scopedKey, val));
                 return;
-            } catch (e) {}
+            } catch {}
         }
         // Fallback to in-memory settings
         const normalizedBase = normalizeSecretBaseKey(key);
@@ -675,12 +741,12 @@ export class GoogleOAuthService {
 
     public async getSecret(key: string): Promise<string> {
         const scopedKey = this.getVaultSecretKey(key);
-        const anyApp = this.app as any;
-        if (anyApp?.secretStorage && typeof anyApp.secretStorage.getSecret === 'function') {
+        const secretStorage = (this.app as Partial<App>).secretStorage;
+        if (secretStorage && typeof secretStorage.getSecret === 'function') {
             try {
-                const s = await anyApp.secretStorage.getSecret(scopedKey);
+                const s = await Promise.resolve(secretStorage.getSecret(scopedKey));
                 if (s) return s;
-            } catch (e) {}
+            } catch {}
         }
         // Fallback to in-memory settings
         const normalizedBase = normalizeSecretBaseKey(key);

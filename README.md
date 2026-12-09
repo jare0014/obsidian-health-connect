@@ -1,4 +1,4 @@
-# Health Connect & Biometrics Dashboard for Obsidian
+# Health Connect and Biometrics Dashboard
 
 A sleek, privacy-first Obsidian plugin for **Desktop and Mobile (`isDesktopOnly: false`)** that syncs and visualizes **Sleep, HRV, Readiness, Workouts, Hydration, and Nutrition** into responsive ````health-dashboard```` charts and KPI cards.
 
@@ -40,7 +40,7 @@ The plugin is built with 100% cross-platform Obsidian APIs so your dashboards, a
 - **`vault.adapter` Drop Folder & Plugin Config**: Watched JSON drop folder ingestion and optional Meta Bind button registration operate purely through Obsidian's `vault` and `vault.adapter` / `configDir` APIs (no Node `fs` or `path` dependencies).
 
 > [!WARNING]
-> **Multi-Device Auto-Sync Warning:** If you sync your vault across Desktop and Mobile (Syncthing, iCloud, Google Drive, Obsidian Sync), run **Auto-Sync on Startup** and **Background Sync Schedule (Automatic)** on **only one primary device** to prevent simultaneous daily-note write conflicts. When devices share the same `.obsidian/` config folder, the plugin's automatic single-device ownership guard pauses auto-sync on secondary devices (with a **Use This Device Instead** takeover option in settings); if you use separate config folders (such as `.obsidian-mobile/`), keep secondary devices set to **Off / Manual**.
+> **Multi-Device Auto-Sync Warning:** If you sync your vault across Desktop and Mobile (Syncthing, iCloud, Google Drive, Obsidian Sync), run **Auto-Sync on Startup** and **Background Sync Schedule (Automatic)** on **only one primary device** to prevent simultaneous daily-note write conflicts. When devices share the same Obsidian configuration folder, the plugin's automatic single-device ownership guard pauses auto-sync on secondary devices (with a **Use This Device Instead** takeover option in settings); if you use separate per-device configuration folders, keep secondary devices set to **Off / Manual**.
 
 ---
 
@@ -72,7 +72,7 @@ The free Obsidian plugin supports **Google Health Cloud REST sync**, **watched-f
 ### Option 1: Obsidian Community Plugins *(Pending Review)*
 The plugin has been prepared for the official Obsidian Community Plugins directory (currently pending store review):
 1. Open **Obsidian Settings > Community plugins** (make sure Restricted mode is turned off).
-2. Click **Browse** and search for **`Health Connect & Biometrics Dashboard`**.
+2. Click **Browse** and search for **`Health Connect and Biometrics Dashboard`**.
 3. Click **Install**, then **Enable**.
 
 ### Option 2: Install via BRAT *(Available Now)*
@@ -82,7 +82,7 @@ The plugin has been prepared for the official Obsidian Community Plugins directo
    ```text
    https://github.com/jare0014/obsidian-health-connect
    ```
-4. Click **Add Plugin**, then enable **Health Connect & Biometrics Dashboard** under **Installed Plugins**.
+4. Click **Add Plugin**, then enable **Health Connect and Biometrics Dashboard** under **Installed Plugins**.
 
 ---
 
@@ -116,7 +116,7 @@ Connecting your Google Account requires a free personal Google Cloud Project (ta
 3. Name: `Obsidian Client`.
 4. Authorized redirect URIs: `http://localhost:8092`.
 5. Click **Create** → Click **Download JSON** (or copy the Client ID and Client Secret).
-6. Open **Obsidian Settings > Health Connect & Biometrics Dashboard**, paste the Client ID/Secret or the full downloaded JSON into the box (stored securely in Keychain `SecretStorage` where supported), and click **Connect Google Account**.
+6. Open **Obsidian Settings > Health Connect and Biometrics Dashboard**, paste the Client ID/Secret or the full downloaded JSON into the box (stored securely in Keychain `SecretStorage` where supported), and click **Connect Google Account**.
 7. **On Desktop**: Approve permissions in your browser—the local loopback catches the redirect automatically and switches the badge to `🟢 Connected`.
 8. **On Mobile (iOS / Android)**: `MobileOAuthModal` opens automatically—tap **Open Google Sign-In**, approve access, copy the `http://localhost:8092/?code=...` redirect URL (or just the `code=` value) from your browser's address bar, and paste it into the modal to complete authorization. (Or tap **Test Synced Token** if you already authorized on Desktop and sync vault settings.)
 

@@ -28,7 +28,7 @@ export interface DailyHealthSnapshot {
     sleep?: SleepData;
     vitals?: VitalData;
     nutrition?: NutritionData;
-    customFields?: Record<string, any>;
+    customFields?: Record<string, unknown>;
 }
 
 export interface FoodItem {

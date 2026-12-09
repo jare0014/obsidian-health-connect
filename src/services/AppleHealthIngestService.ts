@@ -77,9 +77,10 @@ export class AppleHealthIngestService {
             if (processedCount > 0) {
                 new Notice(`[Health Connect] Ingested ${processedCount} Apple Health file(s) into Daily Notes! 🍎`);
             }
-        } catch (error) {
+        } catch (error: unknown) {
             console.error("[AppleHealthIngest] Error during drop folder scan:", error);
-            new Notice(`[Health Connect] Error processing Apple Health drop folder: ${error}`);
+            const message = error instanceof Error ? error.message : String(error);
+            new Notice(`[Health Connect] Error processing Apple Health drop folder: ${message}`);
         } finally {
             this.isScanning = false;
         }
@@ -114,7 +115,7 @@ export class AppleHealthIngestService {
                 return false;
             }
 
-            const json = JSON.parse(rawContent);
+            const json: unknown = JSON.parse(rawContent);
             const dailyDataMap = this.parseHealthJson(json, file.basename);
 
             if (Object.keys(dailyDataMap).length === 0) {
@@ -140,11 +141,15 @@ export class AppleHealthIngestService {
         }
     }
 
+    private isRecord(value: unknown): value is Record<string, unknown> {
+        return typeof value === "object" && value !== null && !Array.isArray(value);
+    }
+
     /**
      * Flexible schema parser that handles Apple Shortcuts health dictionaries, arrays, and nested metrics
      */
-    public parseHealthJson(json: any, fallbackDateHint: string = ""): Record<string, Record<string, any>> {
-        const result: Record<string, Record<string, any>> = {};
+    public parseHealthJson(json: unknown, fallbackDateHint: string = ""): Record<string, Record<string, string | number>> {
+        const result: Record<string, Record<string, string | number>> = {};
 
         const todayStr = this.getTodayDateString();
         const dateRegex = /\b(\d{4}-\d{2}-\d{2})\b/;
@@ -162,10 +167,10 @@ export class AppleHealthIngestService {
         }
 
         // Case B: Object with date keys e.g. { "2026-08-23": { "protein": 30, "calories": 500 } }
-        if (typeof json === "object" && json !== null) {
+        if (this.isRecord(json)) {
             let hasDateKeys = false;
             for (const [key, val] of Object.entries(json)) {
-                if (dateRegex.test(key) && typeof val === "object" && val !== null) {
+                if (dateRegex.test(key) && this.isRecord(val)) {
                     hasDateKeys = true;
                     const dateMatch = key.match(dateRegex);
                     const date = dateMatch ? dateMatch[1] : defaultDate;
@@ -190,8 +195,8 @@ export class AppleHealthIngestService {
     /**
      * Extracts date string (YYYY-MM-DD) from item fields
      */
-    private extractDate(item: any): string | null {
-        if (!item || typeof item !== "object") return null;
+    private extractDate(item: unknown): string | null {
+        if (!this.isRecord(item)) return null;
 
         const candidateFields = ["date", "date_str", "timestamp", "startDate", "endDate", "created_at", "time"];
         for (const field of candidateFields) {
@@ -214,8 +219,8 @@ export class AppleHealthIngestService {
     /**
      * Matches known Apple Health metric identifiers into standardized frontmatter properties
      */
-    private extractMetricsFromObject(obj: any, target: Record<string, any>): void {
-        if (!obj || typeof obj !== "object") return;
+    private extractMetricsFromObject(obj: unknown, target: Record<string, string | number>): void {
+        if (!this.isRecord(obj)) return;
 
         // Metric mapping rules (Aliases -> Canonical Property Key)
         const mappingRules: Array<{ aliases: string[]; canonicalKey: string; round?: boolean }> = [
@@ -274,7 +279,7 @@ export class AppleHealthIngestService {
             const cleanKey = k.toLowerCase().replace(/[^a-z0-9_]/g, "");
 
             // Recurse into nested dictionaries if needed
-            if (typeof v === "object" && !Array.isArray(v)) {
+            if (this.isRecord(v)) {
                 this.extractMetricsFromObject(v, target);
                 continue;
             }
@@ -300,7 +305,7 @@ export class AppleHealthIngestService {
     /**
      * Applies value with type casting and numeric summation for intra-day repeated entries
      */
-    private applyMetricValue(target: Record<string, any>, key: string, val: any, round: boolean = false): void {
+    private applyMetricValue(target: Record<string, string | number>, key: string, val: unknown, round: boolean = false): void {
         let num = typeof val === "number" ? val : parseFloat(String(val));
 
         if (!isNaN(num)) {
@@ -309,8 +314,9 @@ export class AppleHealthIngestService {
             }
 
             // If key already exists as a number, accumulate values (e.g. multiple food meals or step batches)
-            if (typeof target[key] === "number") {
-                const combined = (target[key] as number) + num;
+            const existing = target[key];
+            if (typeof existing === "number") {
+                const combined = existing + num;
                 target[key] = round ? Math.round(combined * 10) / 10 : combined;
             } else {
                 target[key] = num;

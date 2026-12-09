@@ -1,5 +1,5 @@
 import { App, MarkdownPostProcessorContext, TFile } from "obsidian";
-import { HealthPluginSettings, DashboardCard, CalculatedMetric } from "../models/HealthSettings";
+import { HealthPluginSettings, DashboardCard } from "../models/HealthSettings";
 import { FormulaEvaluator } from "../services/FormulaEvaluator";
 import { SvgCharts, ChartSeries } from "./SvgCharts";
 import { localExtractMetric } from "../extractors/activeExtractors";
@@ -178,7 +178,7 @@ export class HealthDashboardProcessor {
         return context;
     }
 
-    public async render(source: string, el: HTMLElement, ctx?: MarkdownPostProcessorContext): Promise<void> {
+    public async render(source: string, el: HTMLElement, _ctx?: MarkdownPostProcessorContext): Promise<void> {
         el.empty();
         const opts = this.parseOptions(source);
         const daysRange = opts.days || this.settings.dashboardDateRange || 14;

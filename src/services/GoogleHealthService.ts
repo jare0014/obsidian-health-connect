@@ -1,4 +1,4 @@
-import { Notice, requestUrl, RequestUrlResponse } from "obsidian";
+import { requestUrl, RequestUrlResponse } from "obsidian";
 import { HealthPluginSettings, FoodItem } from "../models/HealthSettings";
 import { GoogleOAuthService } from "./GoogleOAuthService";
 import { deduplicateWorkouts, ParsedWorkout } from "./WorkoutDeduplicator";
@@ -8,7 +8,7 @@ export interface HttpResponseLike {
     ok: boolean;
     status: number;
     statusText?: string;
-    json: () => Promise<any>;
+    json: () => Promise<HealthListPayload | null>;
     text: () => Promise<string>;
 }
 
@@ -16,6 +16,247 @@ export interface SyncIssue {
     metric: string;
     status: number;
     reason: string;
+}
+
+export type HealthMetricMap = Record<string, string | number>;
+
+interface CivilDate {
+    year?: number;
+    month?: number;
+    day?: number;
+}
+
+interface CivilTime {
+    hour?: number;
+    minute?: number;
+    second?: number;
+}
+
+interface CivilDateTime {
+    date?: CivilDate;
+    time?: CivilTime;
+}
+
+interface HealthInterval {
+    startTime?: string;
+    endTime?: string;
+    civilStartTime?: CivilDateTime;
+    civilEndTime?: CivilDateTime;
+    startUtcOffset?: string;
+    endUtcOffset?: string;
+}
+
+interface SampleTime {
+    physicalTime?: string;
+    civilTime?: CivilDateTime;
+}
+
+interface SleepStageSegment {
+    type?: string;
+    stage?: string;
+    level?: string;
+    sleepStage?: string;
+    minutes?: number | string;
+    durationMinutes?: number;
+    durationSeconds?: number;
+    count?: number | string;
+    segmentCount?: number;
+    startTime?: string;
+    endTime?: string;
+}
+
+interface SleepStageSummaryStats {
+    minutes?: number;
+    count?: number;
+}
+
+interface SleepRecord {
+    interval?: HealthInterval;
+    endTime?: string;
+    sleepScore?: number;
+    minutesAsleep?: number | string;
+    deepSleepMinutes?: number | string;
+    lightSleepMinutes?: number | string;
+    remSleepMinutes?: number | string;
+    awakeMinutes?: number | string;
+    stages?: SleepStageSegment[];
+    segments?: SleepStageSegment[];
+    stagesList?: SleepStageSegment[];
+    shortAwakenings?: unknown[];
+    levels?: {
+        data?: SleepStageSegment[];
+        summary?: Record<string, SleepStageSummaryStats | undefined>;
+    };
+    summary?: {
+        stagesSummary?: SleepStageSegment[];
+        deepSleepMinutes?: number | string;
+        minutesInDeepSleep?: number | string;
+        lightSleepMinutes?: number | string;
+        minutesInLightSleep?: number | string;
+        remSleepMinutes?: number | string;
+        minutesInRemSleep?: number | string;
+        minutesAwake?: number | string;
+        awakeMinutes?: number | string;
+        awakeCount?: number | string;
+        interruptions?: number | string;
+        minutesAsleep?: number | string;
+        stages?: Record<string, SleepStageSummaryStats | number | string | undefined>;
+    };
+}
+
+interface NutrientEntry {
+    nutrient?: string;
+    quantity?: { grams?: number };
+}
+
+interface NutritionLogRecord {
+    interval?: HealthInterval;
+    foodDisplayName?: string;
+    foodName?: string;
+    name?: string;
+    energy?: { kcal?: number };
+    nutrients?: NutrientEntry[];
+    serving?: { foodMeasurementUnitDisplayName?: string };
+}
+
+interface HydrationLogRecord {
+    interval?: HealthInterval;
+    amountConsumed?: { milliliters?: number };
+    volume?: { milliliters?: number };
+}
+
+interface ExerciseRecord {
+    interval?: HealthInterval;
+    exerciseType?: string;
+    type?: string;
+    displayName?: string;
+}
+
+interface ActiveZoneMinutesRecord {
+    interval?: HealthInterval;
+    activeZoneMinutes?: number | string;
+    totalMinutes?: number | string;
+    minutes?: number | string;
+    count?: number | string;
+}
+
+interface StepsRecord {
+    interval?: HealthInterval;
+    count?: number | string;
+    stepCount?: number | string;
+    countSum?: number | string;
+}
+
+interface HrvRecord {
+    date?: CivilDate;
+    interval?: HealthInterval;
+    averageHeartRateVariabilityMilliseconds?: number | string;
+    deepSleepRootMeanSquareOfSuccessiveDifferencesMilliseconds?: number | string;
+    hrvDailyRmssdMs?: number | string;
+    dailyRmssd?: number | string;
+    rmssd?: number | string;
+}
+
+interface DailyRestingHeartRateRecord {
+    date?: CivilDate;
+    beatsPerMinute?: number | string;
+}
+
+interface DailyOxygenSaturationRecord {
+    date?: CivilDate;
+    averagePercentage?: number | string;
+}
+
+interface OxygenSaturationSample {
+    sampleTime?: SampleTime;
+    percentage?: number | string;
+}
+
+interface DailyRespiratoryRateRecord {
+    date?: CivilDate;
+    breathsPerMinute?: number | string;
+}
+
+interface RespiratoryRateSleepSummaryRecord {
+    sampleTime?: SampleTime;
+    fullSleepStats?: { breathsPerMinute?: number | string };
+    deepSleepStats?: { breathsPerMinute?: number | string };
+    remSleepStats?: { breathsPerMinute?: number | string };
+    lightSleepStats?: { breathsPerMinute?: number | string };
+}
+
+interface WeightSample {
+    sampleTime?: SampleTime;
+    weightGrams?: number | string;
+}
+
+interface BodyFatSample {
+    sampleTime?: SampleTime;
+    percentage?: number | string;
+}
+
+interface BloodGlucoseSample {
+    sampleTime?: SampleTime;
+    bloodGlucoseMilligramsPerDeciliter?: number | string;
+}
+
+interface CoreBodyTemperatureSample {
+    sampleTime?: SampleTime;
+    temperatureCelsius?: number | string;
+}
+
+interface DailySleepTempRecord {
+    date?: CivilDate;
+    nightlyTemperatureCelsius?: number | string;
+}
+
+interface BasalEnergyBurnedRecord {
+    interval?: HealthInterval;
+    kcal?: number | string;
+}
+
+interface HealthDataPoint extends SleepRecord, StepsRecord, Omit<ActiveZoneMinutesRecord, "activeZoneMinutes">, ExerciseRecord, NutritionLogRecord, HydrationLogRecord, HrvRecord, DailyRestingHeartRateRecord, DailyOxygenSaturationRecord, OxygenSaturationSample, DailyRespiratoryRateRecord, RespiratoryRateSleepSummaryRecord, WeightSample, BodyFatSample, BloodGlucoseSample, CoreBodyTemperatureSample, DailySleepTempRecord, BasalEnergyBurnedRecord {
+    name?: string;
+    id?: string;
+    dataPointId?: string;
+    startTime?: string;
+    sampleTime?: SampleTime;
+    value?: number | string;
+    sleep?: SleepRecord;
+    dailyHeartRateVariability?: HrvRecord;
+    steps?: StepsRecord;
+    activeZoneMinutes?: ActiveZoneMinutesRecord | number | string;
+    activeMinutes?: ActiveZoneMinutesRecord;
+    exercise?: ExerciseRecord;
+    nutritionLog?: NutritionLogRecord;
+    hydrationLog?: HydrationLogRecord;
+    dailyRestingHeartRate?: DailyRestingHeartRateRecord;
+    dailyOxygenSaturation?: DailyOxygenSaturationRecord;
+    oxygenSaturation?: OxygenSaturationSample;
+    dailyRespiratoryRate?: DailyRespiratoryRateRecord;
+    respiratoryRateSleepSummary?: RespiratoryRateSleepSummaryRecord;
+    weight?: WeightSample;
+    bodyFat?: BodyFatSample;
+    bloodGlucose?: BloodGlucoseSample;
+    coreBodyTemperature?: CoreBodyTemperatureSample;
+    dailySleepTemperatureDerivations?: DailySleepTempRecord;
+    basalEnergyBurned?: BasalEnergyBurnedRecord;
+}
+
+interface HealthListPayload {
+    dataPoint?: HealthDataPoint[];
+    dataPoints?: HealthDataPoint[];
+    points?: HealthDataPoint[];
+    rollupDataPoints?: HealthDataPoint[];
+    nextPageToken?: string;
+    error?: {
+        message?: string;
+        status?: string;
+    };
+}
+
+interface HttpStatusError extends Error {
+    status?: number;
 }
 
 export const ALCOHOL_BEVERAGE_REGEX = /(?:bourbon|whiskey|whisky|beer|wine|vodka|rum|tequila|gin|cocktail|ipa|dipa|neipa|tipa|lager|ale|stout|porter|pilsner|pilsener|pilsnar|pils|bock|sour|hefeweizen|witbier|weissbier|kolsch|kölsch|tripel|dubbel|quadrupel|radler|shandy|cider|scotch|brandy|cognac|armagnac|sake|soju|mezcal|hard seltzer|seltzer|hard tea|hard lemonade|hard kombucha|malt liquor|malt beverage|prosecco|champagne|cava|sangria|cabernet|merlot|pinot|chardonnay|sauvignon|riesling|zinfandel|syrah|shiraz|mead|highball|margarita|martini|old fashioned|manhattan|paloma|mojito|daiquiri|negroni|cosmopolitan|moscow mule|liquor|spirits|booze|liqueur)/i;
@@ -31,14 +272,16 @@ export class GoogleHealthService {
         this.oauth = oauth;
     }
 
-    private safeParseJson(res: RequestUrlResponse): any {
+    private safeParseJson(res: RequestUrlResponse): HealthListPayload | null {
         try {
-            if (res.json !== undefined) return res.json;
+            if (res.json !== undefined && res.json !== null && typeof res.json === "object") {
+                return res.json as HealthListPayload;
+            }
         } catch {
             // fall through to text parse
         }
         try {
-            return res.text ? JSON.parse(res.text) : null;
+            return res.text ? (JSON.parse(res.text) as HealthListPayload) : null;
         } catch {
             return null;
         }
@@ -106,9 +349,9 @@ export class GoogleHealthService {
         baseUrl: string,
         headers: Record<string, string>,
         maxPages: number = 5,
-        shouldStop?: (pagePoints: any[]) => boolean
-    ): Promise<{ ok: boolean; status: number; dataPoints: any[]; errorDetail?: string }> {
-        const dataPoints: any[] = [];
+        shouldStop?: (pagePoints: HealthDataPoint[]) => boolean
+    ): Promise<{ ok: boolean; status: number; dataPoints: HealthDataPoint[]; errorDetail?: string }> {
+        const dataPoints: HealthDataPoint[] = [];
         const seenTokens = new Set<string>();
         let pageToken = "";
         let pageCount = 0;
@@ -146,7 +389,7 @@ export class GoogleHealthService {
         return { ok: true, status: 200, dataPoints };
     }
 
-    public async fetchDailyHealth(targetDate: Date = new Date()): Promise<Record<string, any>> {
+    public async fetchDailyHealth(targetDate: Date = new Date()): Promise<HealthMetricMap> {
         this.lastSyncIssues = [];
         this.lastApiError = null;
 
@@ -176,7 +419,7 @@ export class GoogleHealthService {
         };
 
         const headers = { Authorization: `Bearer ${token}` };
-        const results: Record<string, any> = {};
+        const results: HealthMetricMap = {};
 
         if (this.settings.healthSyncConfig?.sleep?.enabled !== false) {
             try {
@@ -216,9 +459,9 @@ export class GoogleHealthService {
                 } else if (!sleepFetch.ok) {
                     this.recordSyncIssue("sleep", sleepFetch.status, sleepFetch.errorDetail);
                 }
-            } catch (e: any) {
+            } catch (e: unknown) {
                 console.error("Sleep fetch error:", e);
-                this.recordSyncIssue("sleep", 0, e?.message);
+                this.recordSyncIssue("sleep", 0, e instanceof Error ? e.message : undefined);
             }
         }
 
@@ -251,9 +494,9 @@ export class GoogleHealthService {
                 } else if (!hrvFetch.ok) {
                     this.recordSyncIssue("hrv", hrvFetch.status, hrvFetch.errorDetail);
                 }
-            } catch (e: any) {
+            } catch (e: unknown) {
                 console.error("Vitals fetch error:", e);
-                this.recordSyncIssue("hrv", 0, e?.message);
+                this.recordSyncIssue("hrv", 0, e instanceof Error ? e.message : undefined);
             }
         }
 
@@ -288,7 +531,7 @@ export class GoogleHealthService {
                 });
                 if (rollupRes && rollupRes.ok) {
                     const rollupData = await rollupRes.json();
-                    const rollupPoints = rollupData.rollupDataPoints || rollupData.dataPoints || [];
+                    const rollupPoints = rollupData?.rollupDataPoints || rollupData?.dataPoints || [];
                     for (const rp of rollupPoints) {
                         const rawCount = rp.steps?.countSum ?? rp.steps?.count ?? rp.countSum;
                         if (rawCount !== undefined && rawCount !== null) {
@@ -323,9 +566,9 @@ export class GoogleHealthService {
                     this.recordSyncIssue("steps", stepsRes ? stepsRes.status : 0);
                 }
             }
-        } catch (e: any) {
+        } catch (e: unknown) {
             console.error("Activity/Steps fetch error:", e);
-            this.recordSyncIssue("steps", 0, e?.message);
+            this.recordSyncIssue("steps", 0, e instanceof Error ? e.message : undefined);
         }
 
         try {
@@ -343,9 +586,9 @@ export class GoogleHealthService {
             } else if (!azmRes || azmRes.status === 401 || azmRes.status === 0 || azmRes.status >= 500) {
                 this.recordSyncIssue("active_minutes", azmRes ? azmRes.status : 0);
             }
-        } catch (e: any) {
+        } catch (e: unknown) {
             console.error("Active Zone Minutes fetch error:", e);
-            this.recordSyncIssue("active_minutes", 0, e?.message);
+            this.recordSyncIssue("active_minutes", 0, e instanceof Error ? e.message : undefined);
         }
 
         try {
@@ -363,9 +606,9 @@ export class GoogleHealthService {
             } else if (!exerciseRes || exerciseRes.status === 401 || exerciseRes.status === 0 || exerciseRes.status >= 500) {
                 this.recordSyncIssue("exercise", exerciseRes ? exerciseRes.status : 0);
             }
-        } catch (e: any) {
+        } catch (e: unknown) {
             console.error("Exercise session fetch error:", e);
-            this.recordSyncIssue("exercise", 0, e?.message);
+            this.recordSyncIssue("exercise", 0, e instanceof Error ? e.message : undefined);
         }
 
         try {
@@ -373,11 +616,12 @@ export class GoogleHealthService {
             const data = await this.fetchNutritionDataPoints(headers);
             const nutMetrics = this.parseNutritionPayload(data, dateStr);
             Object.assign(results, nutMetrics);
-        } catch (e: any) {
+        } catch (e: unknown) {
             console.error("Nutrition fetch error:", e);
-            const status = typeof e?.status === "number" ? e.status : 0;
+            const httpErr = e as HttpStatusError | null;
+            const status = typeof httpErr?.status === "number" ? httpErr.status : 0;
             if (status === 401 || status === 0 || status >= 500) {
-                this.recordSyncIssue("nutrition", status, e?.message);
+                this.recordSyncIssue("nutrition", status, e instanceof Error ? e.message : undefined);
             }
         }
 
@@ -395,9 +639,9 @@ export class GoogleHealthService {
             } else if (!hydRes || hydRes.status === 401 || hydRes.status === 0 || hydRes.status >= 500) {
                 this.recordSyncIssue("hydration", hydRes ? hydRes.status : 0);
             }
-        } catch (e: any) {
+        } catch (e: unknown) {
             console.error("Hydration fetch error:", e);
-            this.recordSyncIssue("hydration", 0, e?.message);
+            this.recordSyncIssue("hydration", 0, e instanceof Error ? e.message : undefined);
         }
 
         try {
@@ -423,8 +667,8 @@ export class GoogleHealthService {
         return results;
     }
 
-    private async fetchNutritionDataPoints(headers: Record<string, string>): Promise<{ dataPoints: any[] }> {
-        const dataPoints: any[] = [];
+    private async fetchNutritionDataPoints(headers: Record<string, string>): Promise<{ dataPoints: HealthDataPoint[] }> {
+        const dataPoints: HealthDataPoint[] = [];
         const seenTokens = new Set<string>();
         let pageToken = '';
         do {
@@ -432,18 +676,18 @@ export class GoogleHealthService {
                 (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '');
             const response = await this.fetchWithTimeout(url, { headers });
             if (!response) {
-                const err: any = new Error('Could not fetch complete nutrition history.');
+                const err: HttpStatusError = new Error('Could not fetch complete nutrition history.');
                 err.status = 0;
                 throw err;
             }
             if (!response.ok) {
-                const err: any = new Error('Could not fetch complete nutrition history.');
+                const err: HttpStatusError = new Error('Could not fetch complete nutrition history.');
                 err.status = response.status;
                 throw err;
             }
             const page = await response.json();
-            dataPoints.push(...(page.dataPoints || page.dataPoint || page.points || []));
-            pageToken = page.nextPageToken || '';
+            dataPoints.push(...(page?.dataPoints || page?.dataPoint || page?.points || []));
+            pageToken = page?.nextPageToken || '';
             if (pageToken && seenTokens.has(pageToken)) throw new Error('Repeated nutrition history page token.');
             if (pageToken) seenTokens.add(pageToken);
         } while (pageToken);
@@ -476,7 +720,7 @@ export class GoogleHealthService {
                 });
                 return await this.foodPostSucceeded(res);
             } else {
-                const nutrientsList: any[] = [];
+                const nutrientsList: Array<{ nutrient: string; quantity: { grams: number } }> = [];
                 if (food.caffeineMg) {
                     nutrientsList.push({ nutrient: "CAFFEINE", quantity: { grams: (food.caffeineMg / 1000) * amount } });
                 }
@@ -486,7 +730,13 @@ export class GoogleHealthService {
 
                 const alcoholGrams = food.category === 'alcohol' || food.alcoholMg
                     ? ((food.alcoholMg || 14000) / 1000) * amount : undefined;
-                const nutritionLog: any = {
+                const nutritionLog: {
+                    interval: ReturnType<typeof nutritionLogInterval>;
+                    foodDisplayName: string;
+                    nutrients: typeof nutrientsList;
+                    mealType: string;
+                    energy?: { kcal: number };
+                } = {
                     interval,
                     // Google Health exposes no alcohol data type or nutrient enum.
                     // Preserve declared grams in the supported display-name field for round-trip sync.
@@ -617,9 +867,9 @@ export class GoogleHealthService {
                 this.lastApiError = `Google Health API error (${res.status}): ${errText.slice(0, 100)}`;
             }
             return false;
-        } catch (e: any) {
+        } catch (e: unknown) {
             console.error("[HealthService] Exercise post error:", e);
-            this.lastApiError = e?.message || "Network request failed";
+            this.lastApiError = e instanceof Error ? e.message : "Network request failed";
             return false;
         }
     }
@@ -643,7 +893,7 @@ export class GoogleHealthService {
             if (!exerciseRes || !exerciseRes.ok) return [];
 
             const data = await exerciseRes.json();
-            const points = data.dataPoint || data.dataPoints || data.points || [];
+            const points = data?.dataPoint || data?.dataPoints || data?.points || [];
             const sessions: Array<{ id?: string; type: string; start: number; end: number; durationMins: number }> = [];
 
             for (const p of points) {
@@ -654,8 +904,8 @@ export class GoogleHealthService {
                     if (rawType === "MEDITATE" || rawType === "MINDFULNESS") continue;
 
                     const type = ex.exerciseType || ex.type || "Workout";
-                    const start = new Date(interval.startTime).getTime();
-                    const end = new Date(interval.endTime).getTime();
+                    const start = new Date(interval.startTime || "").getTime();
+                    const end = new Date(interval.endTime || "").getTime();
                     const durationMins = Math.round((end - start) / (1000 * 60));
                     const formattedType = String(type)
                         .replace(/_/g, ' ')
@@ -735,9 +985,9 @@ export class GoogleHealthService {
                 this.lastApiError = `Google Health API error (${res.status}): ${errText.slice(0, 140)}`;
             }
             return false;
-        } catch (e: any) {
+        } catch (e: unknown) {
             console.error("[HealthService] Mindfulness post error:", e);
-            this.lastApiError = e?.message || "Network request failed";
+            this.lastApiError = e instanceof Error ? e.message : "Network request failed";
             return false;
         }
     }
@@ -765,15 +1015,15 @@ export class GoogleHealthService {
 
             if (exerciseRes && exerciseRes.ok) {
                 const data = await exerciseRes.json();
-                const points = data.dataPoint || data.dataPoints || data.points || [];
+                const points = data?.dataPoint || data?.dataPoints || data?.points || [];
                 for (const p of points) {
                     const ex = p.exercise || p;
                     const interval = ex.interval || p.interval;
                     if (interval && (this.isCivilDateMatch(interval, dateStr) || this.isSameLocalDate(interval.startTime || "", dateStr))) {
                         const rawType = String(ex.exerciseType || ex.type || "").toUpperCase();
                         if (rawType === "MEDITATE" || rawType === "MINDFULNESS" || rawType.includes("MEDITAT")) {
-                            const start = new Date(interval.startTime).getTime();
-                            const end = new Date(interval.endTime).getTime();
+                            const start = new Date(interval.startTime || "").getTime();
+                            const end = new Date(interval.endTime || "").getTime();
                             const durationMins = Math.round((end - start) / 60000);
                             const dpId = p.name || p.dataPointId || p.id || undefined;
                             if (durationMins > 0 && !isNaN(start) && !isNaN(end)) {
@@ -903,7 +1153,7 @@ export class GoogleHealthService {
             const res = await this.sendRequest("https://health.googleapis.com/v4/users/me/dataTypes/nutrition-log/dataPoints?pageSize=1000", { headers });
             if (res.ok) {
                 const data = await res.json();
-                const points = data.dataPoint || data.dataPoints || data.points || [];
+                const points = data?.dataPoint || data?.dataPoints || data?.points || [];
                 for (const p of points) {
                     const log = p.nutritionLog || p;
                     const interval = log.interval || p.interval;
@@ -983,7 +1233,7 @@ export class GoogleHealthService {
             const res = await this.sendRequest("https://health.googleapis.com/v4/users/me/dataTypes/hydration-log/dataPoints?pageSize=1000", { headers });
             if (res.ok) {
                 const data = await res.json();
-                const points = data.dataPoint || data.dataPoints || data.points || [];
+                const points = data?.dataPoint || data?.dataPoints || data?.points || [];
                 for (const p of points) {
                     const log = p.hydrationLog || p;
                     const interval = log.interval || p.interval;
@@ -1102,7 +1352,7 @@ export class GoogleHealthService {
         return results;
     }
 
-    private extractPointDateInfo(interval: any, startTimeFallback: string): { dateStr: string; timestamp: number; displayTime: string; timeStr: string } | null {
+    private extractPointDateInfo(interval: HealthInterval | undefined, startTimeFallback: string): { dateStr: string; timestamp: number; displayTime: string; timeStr: string } | null {
         let timestamp = 0;
         let dateStr = "";
         let timeStr = "";
@@ -1192,7 +1442,7 @@ export class GoogleHealthService {
      * civilStartTime contains the local date/time already offset-adjusted,
      * which is more reliable than converting UTC startTime.
      */
-    private isCivilDateMatch(interval: any, targetDateStr: string): boolean {
+    private isCivilDateMatch(interval: HealthInterval | undefined, targetDateStr: string): boolean {
         if (!interval?.civilStartTime?.date) return false;
         const cDate = interval.civilStartTime.date;
         if (!cDate.year || !cDate.month || !cDate.day) return false;
@@ -1210,13 +1460,13 @@ export class GoogleHealthService {
         return `${hrs}:${String(remMins).padStart(2, '0')}`;
     }
 
-    private isDateObjMatch(dateObj: any, targetDateStr: string): boolean {
+    private isDateObjMatch(dateObj: CivilDate | undefined, targetDateStr: string): boolean {
         if (!dateObj?.year || !dateObj?.month || !dateObj?.day) return false;
         const str = `${dateObj.year}-${String(dateObj.month).padStart(2, '0')}-${String(dateObj.day).padStart(2, '0')}`;
         return str === targetDateStr;
     }
 
-    private isSampleDateMatch(sampleTime: any, targetDateStr: string): boolean {
+    private isSampleDateMatch(sampleTime: SampleTime | undefined, targetDateStr: string): boolean {
         if (!sampleTime) return false;
         if (sampleTime.civilTime?.date) {
             const cDate = sampleTime.civilTime.date;
@@ -1230,7 +1480,7 @@ export class GoogleHealthService {
         return false;
     }
 
-    private getSampleTimestamp(sampleTime: any): number {
+    private getSampleTimestamp(sampleTime: SampleTime | undefined): number {
         if (sampleTime?.physicalTime) {
             const ts = Date.parse(sampleTime.physicalTime);
             if (!isNaN(ts)) return ts;
@@ -1249,7 +1499,7 @@ export class GoogleHealthService {
         dataType: string,
         headers: Record<string, string>,
         query?: string
-    ): Promise<{ status: number; dataPoints: any[] }> {
+    ): Promise<{ status: number; dataPoints: HealthDataPoint[] }> {
         const url = `https://health.googleapis.com/v4/users/me/dataTypes/${dataType}/dataPoints${query ? `?${query}` : ''}`;
         const res = await this.fetchWithTimeout(url, { headers });
         if (!res) {
@@ -1265,9 +1515,9 @@ export class GoogleHealthService {
     }
 
     private pickLatestSampleValue(
-        points: any[],
+        points: HealthDataPoint[],
         targetDateStr: string,
-        extract: (p: any) => { sampleTime: any; value: any } | null
+        extract: (p: HealthDataPoint) => { sampleTime?: SampleTime; value: unknown } | null
     ): number | null {
         let bestTs = -1;
         let bestVal: number | null = null;
@@ -1286,9 +1536,9 @@ export class GoogleHealthService {
     }
 
     private averageSampleValues(
-        points: any[],
+        points: HealthDataPoint[],
         targetDateStr: string,
-        extract: (p: any) => { sampleTime: any; value: any } | null
+        extract: (p: HealthDataPoint) => { sampleTime?: SampleTime; value: unknown } | null
     ): number | null {
         let sum = 0;
         let count = 0;
@@ -1308,8 +1558,8 @@ export class GoogleHealthService {
         dateStr: string,
         nextDateStr: string,
         headers: Record<string, string>
-    ): Promise<Record<string, any>> {
-        const out: Record<string, any> = {};
+    ): Promise<HealthMetricMap> {
+        const out: HealthMetricMap = {};
 
         // 1. Resting Heart Rate -> daily-resting-heart-rate
         if (this.isOptInMetricEnabled("resting_heart_rate")) {
@@ -1479,7 +1729,7 @@ export class GoogleHealthService {
         return out;
     }
 
-    private parseStageDurationValue(val: any): number {
+    private parseStageDurationValue(val: unknown): number {
         if (val === null || val === undefined) return 0;
         if (typeof val === "string" && val.includes(":")) {
             const parts = val.split(":");
@@ -1491,7 +1741,7 @@ export class GoogleHealthService {
         return (!isNaN(parsed) && parsed > 0) ? parsed : 0;
     }
 
-    private extractSleepStageMetrics(sleepObj: any): {
+    private extractSleepStageMetrics(sleepObj: SleepRecord): {
         deepMins: number;
         lightMins: number;
         remMins: number;
@@ -1525,15 +1775,23 @@ export class GoogleHealthService {
         }
 
         // 2. Check direct summary properties for any missing stages
+        const summaryDeep = sleepObj.summary?.stages?.deep;
+        const summaryLight = sleepObj.summary?.stages?.light;
+        const summaryRem = sleepObj.summary?.stages?.rem;
+        const summaryAwake = sleepObj.summary?.stages?.awake;
+        const directDeep = sleepObj.stages && !Array.isArray(sleepObj.stages) ? (sleepObj.stages as Record<string, unknown>).deep : undefined;
+        const directLight = sleepObj.stages && !Array.isArray(sleepObj.stages) ? (sleepObj.stages as Record<string, unknown>).light : undefined;
+        const directRem = sleepObj.stages && !Array.isArray(sleepObj.stages) ? (sleepObj.stages as Record<string, unknown>).rem : undefined;
+        const directAwake = sleepObj.stages && !Array.isArray(sleepObj.stages) ? (sleepObj.stages as Record<string, unknown>).awake : undefined;
+        const readMinutes = (v: unknown): unknown => (typeof v === "object" && v !== null && "minutes" in v ? (v as SleepStageSummaryStats).minutes : v);
+
         if (!deepMins) {
             deepMins = this.parseStageDurationValue(
                 sleepObj.summary?.deepSleepMinutes ??
                 sleepObj.summary?.minutesInDeepSleep ??
-                sleepObj.summary?.stages?.deep?.minutes ??
-                sleepObj.summary?.stages?.deep ??
+                readMinutes(summaryDeep) ??
                 sleepObj.levels?.summary?.deep?.minutes ??
-                sleepObj.stages?.deep?.minutes ??
-                sleepObj.stages?.deep ??
+                readMinutes(directDeep) ??
                 sleepObj.deepSleepMinutes ??
                 null
             );
@@ -1542,11 +1800,9 @@ export class GoogleHealthService {
             lightMins = this.parseStageDurationValue(
                 sleepObj.summary?.lightSleepMinutes ??
                 sleepObj.summary?.minutesInLightSleep ??
-                sleepObj.summary?.stages?.light?.minutes ??
-                sleepObj.summary?.stages?.light ??
+                readMinutes(summaryLight) ??
                 sleepObj.levels?.summary?.light?.minutes ??
-                sleepObj.stages?.light?.minutes ??
-                sleepObj.stages?.light ??
+                readMinutes(directLight) ??
                 sleepObj.lightSleepMinutes ??
                 null
             );
@@ -1555,11 +1811,9 @@ export class GoogleHealthService {
             remMins = this.parseStageDurationValue(
                 sleepObj.summary?.remSleepMinutes ??
                 sleepObj.summary?.minutesInRemSleep ??
-                sleepObj.summary?.stages?.rem?.minutes ??
-                sleepObj.summary?.stages?.rem ??
+                readMinutes(summaryRem) ??
                 sleepObj.levels?.summary?.rem?.minutes ??
-                sleepObj.stages?.rem?.minutes ??
-                sleepObj.stages?.rem ??
+                readMinutes(directRem) ??
                 sleepObj.remSleepMinutes ??
                 null
             );
@@ -1568,11 +1822,9 @@ export class GoogleHealthService {
             awakeMins = this.parseStageDurationValue(
                 sleepObj.summary?.minutesAwake ??
                 sleepObj.summary?.awakeMinutes ??
-                sleepObj.summary?.stages?.awake?.minutes ??
-                sleepObj.summary?.stages?.awake ??
+                readMinutes(summaryAwake) ??
                 sleepObj.levels?.summary?.awake?.minutes ??
-                sleepObj.stages?.awake?.minutes ??
-                sleepObj.stages?.awake ??
+                readMinutes(directAwake) ??
                 sleepObj.awakeMinutes ??
                 null
             );
@@ -1606,7 +1858,7 @@ export class GoogleHealthService {
                 if (s.durationMinutes) {
                     dur = s.durationMinutes;
                 } else if (s.minutes) {
-                    dur = parseInt(s.minutes, 10) || 0;
+                    dur = parseInt(String(s.minutes), 10) || 0;
                 } else if (s.durationSeconds) {
                     dur = s.durationSeconds / 60;
                 } else if (s.startTime && s.endTime) {
@@ -1638,8 +1890,8 @@ export class GoogleHealthService {
         return { deepMins, lightMins, remMins, awakeMins, awakeCount, hasStageData };
     }
 
-    private getSleepEndInfo(point: any): { endMs: number; civilDate: string; endIso: string; civilTime?: { hour?: number; minute?: number } } {
-        const sleepObj = point?.sleep || point || {};
+    private getSleepEndInfo(point: HealthDataPoint): { endMs: number; civilDate: string; endIso: string; civilTime?: CivilTime } {
+        const sleepObj: SleepRecord = point?.sleep || point || {};
         const interval = sleepObj.interval || point?.interval || {};
         const endIso = String(interval.endTime || point?.endTime || "");
         let endMs = endIso ? Date.parse(endIso) : NaN;
@@ -1658,7 +1910,7 @@ export class GoogleHealthService {
         return { endMs, civilDate, endIso, civilTime: cEnd?.time };
     }
 
-    private computeMinutesAsleep(sleepObj: any, stages: { deepMins: number; lightMins: number; remMins: number; awakeMins: number }): number {
+    private computeMinutesAsleep(sleepObj: SleepRecord, stages: { deepMins: number; lightMins: number; remMins: number; awakeMins: number }): number {
         const directMins = parseInt(String(sleepObj.summary?.minutesAsleep ?? sleepObj.minutesAsleep ?? 0), 10);
         if (!isNaN(directMins) && directMins > 0) return directMins;
 
@@ -1678,15 +1930,15 @@ export class GoogleHealthService {
     }
 
     private parseSleepPayload(
-        data: any,
+        data: HealthListPayload | null | undefined,
         window?: { dateStr?: string; startMs?: number; endMs?: number }
-    ): Record<string, any> {
-        const rawPoints = data.dataPoint || data.dataPoints || data.points || [];
+    ): HealthMetricMap {
+        const rawPoints = data?.dataPoint || data?.dataPoints || data?.points || [];
         if (!rawPoints || rawPoints.length === 0) return {};
 
         let points = [...rawPoints];
         if (window) {
-            points = points.filter((p: any) => {
+            points = points.filter((p) => {
                 const info = this.getSleepEndInfo(p);
                 if (window.dateStr && info.civilDate === window.dateStr) return true;
                 if (!isNaN(info.endMs) && window.startMs !== undefined && window.endMs !== undefined) {
@@ -1698,7 +1950,7 @@ export class GoogleHealthService {
         }
 
         if (window?.dateStr) {
-            points.sort((a: any, b: any) => {
+            points.sort((a, b) => {
                 const infoA = this.getSleepEndInfo(a);
                 const infoB = this.getSleepEndInfo(b);
                 const sameDateA = infoA.civilDate === window.dateStr ? 1 : 0;
@@ -1715,7 +1967,7 @@ export class GoogleHealthService {
             });
         } else {
             // Sort descending by end time
-            points.sort((a: any, b: any) => {
+            points.sort((a, b) => {
                 const timeA = a.sleep?.interval?.endTime || a.interval?.endTime || a.endTime || "";
                 const timeB = b.sleep?.interval?.endTime || b.interval?.endTime || b.endTime || "";
                 return timeB.localeCompare(timeA);
@@ -1744,12 +1996,13 @@ export class GoogleHealthService {
             }
 
             const targetKey = this.settings.healthSyncConfig?.sleep?.key || "Sleep_hours";
-            const results: Record<string, any> = {
+            const results: HealthMetricMap = {
                 [targetKey]: sleepStr
             };
             if (wakeStr) results["wake_up"] = wakeStr;
-            if (sleepObj.sleepScore || main.sleepScore) {
-                results["Sleep_score"] = sleepObj.sleepScore || main.sleepScore;
+            const sleepScore = sleepObj.sleepScore ?? main.sleepScore;
+            if (sleepScore !== undefined) {
+                results["Sleep_score"] = sleepScore;
             }
 
             if (stages.deepMins > 0 && this.settings.healthSyncConfig?.deep_sleep?.enabled !== false) {
@@ -1783,8 +2036,8 @@ export class GoogleHealthService {
         return {};
     }
 
-    private parseVitalsPayload(data: any, targetDateStr: string): Record<string, any> {
-        const points = data.dataPoint || data.dataPoints || data.points || [];
+    private parseVitalsPayload(data: HealthListPayload | null | undefined, targetDateStr: string): HealthMetricMap {
+        const points = data?.dataPoint || data?.dataPoints || data?.points || [];
         if (!points || points.length === 0) return {};
 
         for (const p of points) {
@@ -1815,12 +2068,12 @@ export class GoogleHealthService {
         return {};
     }
 
-    private parseActivityPayload(data: any, dateStr: string): Record<string, any> {
+    private parseActivityPayload(data: HealthListPayload | null | undefined, dateStr: string): HealthMetricMap {
         let totalSteps = 0;
         let totalActiveMinutes = 0;
 
         // 1. Process dailyRollUp data points if present
-        const rollupPoints = data.rollupDataPoints || [];
+        const rollupPoints = data?.rollupDataPoints || [];
         for (const rp of rollupPoints) {
             const rawCount = rp.steps?.countSum ?? rp.steps?.count ?? rp.countSum;
             if (rawCount !== undefined && rawCount !== null) {
@@ -1832,7 +2085,7 @@ export class GoogleHealthService {
         }
 
         // 2. Process granular intraday data points
-        const points = data.dataPoint || data.dataPoints || data.points || [];
+        const points = data?.dataPoint || data?.dataPoints || data?.points || [];
         for (const p of points) {
             const stepObj = p.steps || p;
             const interval = stepObj.interval || p.interval;
@@ -1844,17 +2097,22 @@ export class GoogleHealthService {
                     if (!isNaN(steps) && steps > 0) totalSteps += steps;
                 }
             }
-            if (p.activeZoneMinutes) {
-                const azm = p.activeZoneMinutes;
-                const azmInterval = azm.interval || p.interval;
+            if (p.activeZoneMinutes !== undefined) {
+                const azm = typeof p.activeZoneMinutes === "object" && p.activeZoneMinutes !== null
+                    ? p.activeZoneMinutes
+                    : null;
+                const azmInterval = azm?.interval || p.interval;
                 if (!azmInterval || this.isCivilDateMatch(azmInterval, dateStr) || this.isSameLocalDate(azmInterval?.startTime || "", dateStr)) {
-                    const mins = parseInt(String(azm.activeZoneMinutes || azm.totalMinutes || azm.minutes || azm.count || 0), 10);
+                    const rawMins = azm
+                        ? (azm.activeZoneMinutes ?? azm.totalMinutes ?? azm.minutes ?? azm.count ?? 0)
+                        : p.activeZoneMinutes;
+                    const mins = parseInt(String(rawMins || 0), 10);
                     if (!isNaN(mins) && mins > 0) totalActiveMinutes += mins;
                 }
             }
         }
 
-        const out: Record<string, any> = {};
+        const out: HealthMetricMap = {};
         if (totalSteps > 0) {
             const key = this.settings.healthSyncConfig?.steps?.key || "steps";
             out[key] = totalSteps;
@@ -1866,12 +2124,12 @@ export class GoogleHealthService {
         return out;
     }
 
-    private parseActiveZoneMinutesPayload(data: any, dateStr: string): Record<string, any> {
-        const points = data.dataPoint || data.dataPoints || data.points || [];
+    private parseActiveZoneMinutesPayload(data: HealthListPayload | null | undefined, dateStr: string): HealthMetricMap {
+        const points = data?.dataPoint || data?.dataPoints || data?.points || [];
         let totalActiveMinutes = 0;
 
         for (const p of points) {
-            const azm = p.activeZoneMinutes || p.activeMinutes || p;
+            const azm = (typeof p.activeZoneMinutes === "object" && p.activeZoneMinutes !== null ? p.activeZoneMinutes : undefined) || p.activeMinutes || p;
             const interval = azm.interval || p.interval;
             if (!interval || this.isCivilDateMatch(interval, dateStr) || this.isSameLocalDate(interval.startTime || "", dateStr)) {
                 const rawVal = azm.activeZoneMinutes ?? azm.totalMinutes ?? azm.minutes ?? azm.count ?? p.value;
@@ -1889,8 +2147,8 @@ export class GoogleHealthService {
         return {};
     }
 
-    private parseExercisePayload(data: any, dateStr: string): Record<string, any> {
-        const points = data.dataPoint || data.dataPoints || data.points || [];
+    private parseExercisePayload(data: HealthListPayload | null | undefined, dateStr: string): HealthMetricMap {
+        const points = data?.dataPoint || data?.dataPoints || data?.points || [];
         
         interface RawExercise {
             type: string;
@@ -1907,8 +2165,8 @@ export class GoogleHealthService {
                 if (rawType === "MEDITATE" || rawType === "MINDFULNESS") continue;
 
                 const type = ex.exerciseType || ex.type || "Workout";
-                const start = new Date(interval.startTime).getTime();
-                const end = new Date(interval.endTime).getTime();
+                const start = new Date(interval.startTime || "").getTime();
+                const end = new Date(interval.endTime || "").getTime();
                 const durationMins = Math.round((end - start) / (1000 * 60));
                 
                 const formattedType = String(type)
@@ -1937,7 +2195,7 @@ export class GoogleHealthService {
 
         const dedupedWorkoutsList = deduplicateWorkouts(parsedList);
 
-        const out: Record<string, any> = {};
+        const out: HealthMetricMap = {};
         let meditationMinutes = 0;
         for (const s of dedupedWorkoutsList) {
             const lower = s.title.toLowerCase();
@@ -1963,8 +2221,8 @@ export class GoogleHealthService {
         return out;
     }
 
-    private parseNutritionPayload(data: any, dateStr: string): Record<string, any> {
-        const points = data.dataPoint || data.dataPoints || data.points || [];
+    private parseNutritionPayload(data: HealthListPayload | null | undefined, dateStr: string): HealthMetricMap {
+        const points = data?.dataPoint || data?.dataPoints || data?.points || [];
         let totalCalories = 0;
         let totalProtein = 0;
         let totalCaffeineMg = 0;
@@ -2009,7 +2267,7 @@ export class GoogleHealthService {
             }
         }
 
-        const out: Record<string, any> = {};
+        const out: HealthMetricMap = {};
         if (totalCalories > 0) {
             const key = this.settings.healthSyncConfig?.calories?.key || "calories";
             out[key] = Math.round(totalCalories);
@@ -2029,8 +2287,8 @@ export class GoogleHealthService {
         return out;
     }
 
-    private parseHydrationPayload(data: any, dateStr: string): Record<string, any> {
-        const points = data.dataPoint || data.dataPoints || data.points || [];
+    private parseHydrationPayload(data: HealthListPayload | null | undefined, dateStr: string): HealthMetricMap {
+        const points = data?.dataPoint || data?.dataPoints || data?.points || [];
         let totalMl = 0;
 
         for (const p of points) {
@@ -2043,7 +2301,7 @@ export class GoogleHealthService {
             }
         }
 
-        const out: Record<string, any> = {};
+        const out: HealthMetricMap = {};
         if (totalMl > 0) {
             // Convert mL to Fluid Ounces (fl oz): 1 fl oz = 29.5735 mL
             const totalFlOz = Math.round(totalMl / 29.5735);
@@ -2051,39 +2309,5 @@ export class GoogleHealthService {
             out[key] = totalFlOz;
         }
         return out;
-    }
-
-    private parseMindfulnessPayload(data: any, dateStr: string): Record<string, any> {
-        const points = data.dataPoint || data.dataPoints || data.points || [];
-        let totalMinutes = 0;
-
-        for (const p of points) {
-            const session = p.mindfulness || p.mindfulnessSession || p;
-            const interval = session.interval || p.interval;
-            if (interval && (this.isCivilDateMatch(interval, dateStr) || this.isSameLocalDate(interval.startTime || "", dateStr))) {
-                let durationMins = 0;
-                if (session.durationMinutes) {
-                    durationMins = session.durationMinutes;
-                } else if (session.durationSeconds) {
-                    durationMins = session.durationSeconds / 60;
-                } else if (interval.startTime && interval.endTime) {
-                    const startMs = new Date(interval.startTime).getTime();
-                    const endMs = new Date(interval.endTime).getTime();
-                    if (!isNaN(startMs) && !isNaN(endMs) && endMs > startMs) {
-                        durationMins = (endMs - startMs) / 60000;
-                    }
-                }
-                if (durationMins > 0) {
-                    totalMinutes += durationMins;
-                }
-            }
-        }
-
-        if (totalMinutes > 0) {
-            const rounded = Math.round(totalMinutes);
-            const key = this.settings.healthSyncConfig?.mindfulness?.key || "mindfulness_minutes";
-            return { [key]: rounded };
-        }
-        return {};
     }
 }

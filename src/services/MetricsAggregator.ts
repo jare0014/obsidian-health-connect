@@ -1,4 +1,4 @@
-import { App, TFile } from "obsidian";
+import { App } from "obsidian";
 import { HealthPluginSettings } from "../models/HealthTypes";
 
 export interface AggregatedMetric {
