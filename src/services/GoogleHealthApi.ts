@@ -1,6 +1,7 @@
 import { requestUrl, RequestUrlResponse } from "obsidian";
 import { GoogleAuthService } from "./GoogleAuthService";
 import { SleepData, VitalData, NutritionData, FoodItem } from "../models/HealthTypes";
+import { hasNutritionLogAttributes, resolveFoodWaterMl } from "./FoodHydration";
 
 interface FitnessSession {
     startTimeMillis?: string;
@@ -112,26 +113,11 @@ export class GoogleHealthApi {
             endUtcOffset: offsetStr
         };
 
-        if (food.category === 'hydration' || food.waterMl) {
-            const ml = (food.waterMl || 250) * amount;
-            const payload = {
-                hydrationLog: {
-                    interval,
-                    amountConsumed: {
-                        milliliters: ml
-                    }
-                }
-            };
-            const url = "https://health.googleapis.com/v4/users/me/dataTypes/hydration-log/dataPoints";
-            const res = await requestUrl({
-                url,
-                method: "POST",
-                headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-                body: JSON.stringify(payload),
-                throw: false
-            });
-            return res.status >= 200 && res.status < 300;
-        } else {
+        const waterMl = resolveFoodWaterMl(food) * amount;
+        const shouldPostNutrition = hasNutritionLogAttributes(food);
+        const shouldPostHydration = waterMl > 0;
+
+        if (shouldPostNutrition) {
             // General Nutrition / Caffeine / Protein / Calories / Alcohol
             // Google Health v4 exposes no alcohol-consumption data type or nutrient enum;
             // route alcohol items through nutrition-log with declared grams in foodDisplayName.
@@ -179,8 +165,30 @@ export class GoogleHealthApi {
                 body: JSON.stringify(payload),
                 throw: false
             });
-            return res.status >= 200 && res.status < 300;
+            if (res.status < 200 || res.status >= 300) return false;
         }
+
+        if (shouldPostHydration) {
+            const payload = {
+                hydrationLog: {
+                    interval,
+                    amountConsumed: {
+                        milliliters: waterMl
+                    }
+                }
+            };
+            const url = "https://health.googleapis.com/v4/users/me/dataTypes/hydration-log/dataPoints";
+            const res = await requestUrl({
+                url,
+                method: "POST",
+                headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+                throw: false
+            });
+            if (res.status < 200 || res.status >= 300) return false;
+        }
+
+        return shouldPostNutrition || shouldPostHydration;
     }
 
     private async fetchSleepSessions(token: string, start: Date, end: Date): Promise<SleepData | undefined> {

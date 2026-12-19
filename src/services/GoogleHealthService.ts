@@ -3,6 +3,7 @@ import { HealthPluginSettings, FoodItem } from "../models/HealthSettings";
 import { GoogleOAuthService } from "./GoogleOAuthService";
 import { deduplicateWorkouts, ParsedWorkout } from "./WorkoutDeduplicator";
 import { nutritionLogInterval } from "./NutritionLogTime";
+import { hasNutritionLogAttributes, resolveFoodWaterMl } from "./FoodHydration";
 
 export interface HttpResponseLike {
     ok: boolean;
@@ -58,9 +59,12 @@ interface SleepStageSegment {
     sleepStage?: string;
     minutes?: number | string;
     durationMinutes?: number;
-    durationSeconds?: number;
+    durationSeconds?: number | string;
+    seconds?: number | string;
+    duration?: string | { seconds?: number | string; nanos?: number };
     count?: number | string;
     segmentCount?: number;
+    interval?: HealthInterval;
     startTime?: string;
     endTime?: string;
 }
@@ -79,7 +83,8 @@ interface SleepRecord {
     lightSleepMinutes?: number | string;
     remSleepMinutes?: number | string;
     awakeMinutes?: number | string;
-    stages?: SleepStageSegment[];
+    stagesSummary?: SleepStageSegment[];
+    stages?: SleepStageSegment[] | Record<string, SleepStageSummaryStats | number | string | undefined>;
     segments?: SleepStageSegment[];
     stagesList?: SleepStageSegment[];
     shortAwakenings?: unknown[];
@@ -100,7 +105,7 @@ interface SleepRecord {
         awakeCount?: number | string;
         interruptions?: number | string;
         minutesAsleep?: number | string;
-        stages?: Record<string, SleepStageSummaryStats | number | string | undefined>;
+        stages?: Record<string, SleepStageSummaryStats | number | string | undefined> | SleepStageSegment[];
     };
 }
 
@@ -188,6 +193,17 @@ interface RespiratoryRateSleepSummaryRecord {
 interface WeightSample {
     sampleTime?: SampleTime;
     weightGrams?: number | string;
+    weightKg?: number | string;
+    kilograms?: number | string;
+}
+
+interface BloodPressureReading {
+    sampleTime?: SampleTime;
+    interval?: HealthInterval;
+    systolicMmHg?: number | string;
+    diastolicMmHg?: number | string;
+    systolic?: number | string;
+    diastolic?: number | string;
 }
 
 interface BodyFatSample {
@@ -215,7 +231,7 @@ interface BasalEnergyBurnedRecord {
     kcal?: number | string;
 }
 
-interface HealthDataPoint extends SleepRecord, StepsRecord, Omit<ActiveZoneMinutesRecord, "activeZoneMinutes">, ExerciseRecord, NutritionLogRecord, HydrationLogRecord, HrvRecord, DailyRestingHeartRateRecord, DailyOxygenSaturationRecord, OxygenSaturationSample, DailyRespiratoryRateRecord, RespiratoryRateSleepSummaryRecord, WeightSample, BodyFatSample, BloodGlucoseSample, CoreBodyTemperatureSample, DailySleepTempRecord, BasalEnergyBurnedRecord {
+interface HealthDataPoint extends SleepRecord, StepsRecord, Omit<ActiveZoneMinutesRecord, "activeZoneMinutes">, ExerciseRecord, NutritionLogRecord, HydrationLogRecord, HrvRecord, DailyRestingHeartRateRecord, DailyOxygenSaturationRecord, OxygenSaturationSample, DailyRespiratoryRateRecord, RespiratoryRateSleepSummaryRecord, WeightSample, BodyFatSample, BloodPressureReading, BloodGlucoseSample, CoreBodyTemperatureSample, DailySleepTempRecord, BasalEnergyBurnedRecord {
     name?: string;
     id?: string;
     dataPointId?: string;
@@ -237,6 +253,7 @@ interface HealthDataPoint extends SleepRecord, StepsRecord, Omit<ActiveZoneMinut
     respiratoryRateSleepSummary?: RespiratoryRateSleepSummaryRecord;
     weight?: WeightSample;
     bodyFat?: BodyFatSample;
+    bloodPressure?: BloodPressureReading;
     bloodGlucose?: BloodGlucoseSample;
     coreBodyTemperature?: CoreBodyTemperatureSample;
     dailySleepTemperatureDerivations?: DailySleepTempRecord;
@@ -260,6 +277,10 @@ interface HttpStatusError extends Error {
 }
 
 export const ALCOHOL_BEVERAGE_REGEX = /(?:bourbon|whiskey|whisky|beer|wine|vodka|rum|tequila|gin|cocktail|ipa|dipa|neipa|tipa|lager|ale|stout|porter|pilsner|pilsener|pilsnar|pils|bock|sour|hefeweizen|witbier|weissbier|kolsch|kölsch|tripel|dubbel|quadrupel|radler|shandy|cider|scotch|brandy|cognac|armagnac|sake|soju|mezcal|hard seltzer|seltzer|hard tea|hard lemonade|hard kombucha|malt liquor|malt beverage|prosecco|champagne|cava|sangria|cabernet|merlot|pinot|chardonnay|sauvignon|riesling|zinfandel|syrah|shiraz|mead|highball|margarita|martini|old fashioned|manhattan|paloma|mojito|daiquiri|negroni|cosmopolitan|moscow mule|liquor|spirits|booze|liqueur)/i;
+
+const SCOPE_HEALTH_METRICS_READ = "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly";
+const SCOPE_BODY_MEASUREMENTS_READ = "https://www.googleapis.com/auth/googlehealth.body_measurements.readonly";
+const SCOPE_ACTIVITY_READ = "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly";
 
 export class GoogleHealthService {
     private settings: HealthPluginSettings;
@@ -704,22 +725,11 @@ export class GoogleHealthService {
         }
 
         try {
-            if (food.category === 'hydration' || food.waterMl) {
-                // If waterMl provided in fl oz or ml: standard registry uses ml
-                const ml = (food.waterMl || 250) * amount;
-                const payload = {
-                    hydrationLog: {
-                        interval,
-                        amountConsumed: { milliliters: ml }
-                    }
-                };
-                const res = await this.sendRequest("https://health.googleapis.com/v4/users/me/dataTypes/hydration-log/dataPoints", {
-                    method: "POST",
-                    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-                    body: JSON.stringify(payload)
-                });
-                return await this.foodPostSucceeded(res);
-            } else {
+            const waterMl = resolveFoodWaterMl(food) * amount;
+            const shouldPostNutrition = hasNutritionLogAttributes(food);
+            const shouldPostHydration = waterMl > 0;
+
+            if (shouldPostNutrition) {
                 const nutrientsList: Array<{ nutrient: string; quantity: { grams: number } }> = [];
                 if (food.caffeineMg) {
                     nutrientsList.push({ nutrient: "CAFFEINE", quantity: { grams: (food.caffeineMg / 1000) * amount } });
@@ -757,8 +767,27 @@ export class GoogleHealthService {
                     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
                     body: JSON.stringify({ nutritionLog })
                 });
-                return await this.foodPostSucceeded(res);
+                const nutritionOk = await this.foodPostSucceeded(res);
+                if (!nutritionOk) return false;
             }
+
+            if (shouldPostHydration) {
+                const payload = {
+                    hydrationLog: {
+                        interval,
+                        amountConsumed: { milliliters: waterMl }
+                    }
+                };
+                const res = await this.sendRequest("https://health.googleapis.com/v4/users/me/dataTypes/hydration-log/dataPoints", {
+                    method: "POST",
+                    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+                const hydrationOk = await this.foodPostSucceeded(res);
+                if (!hydrationOk) return false;
+            }
+
+            return shouldPostNutrition || shouldPostHydration;
         } catch (e) {
             this.lastApiError = e instanceof Error ? e.message : 'Food upload failed.';
             console.error("Food post error:", e);
@@ -1454,6 +1483,18 @@ export class GoogleHealthService {
         return Boolean(this.settings.healthSyncConfig?.[metricId]?.enabled);
     }
 
+    private hasOptionalReadScope(acceptedScopes: string[]): boolean {
+        const granted = this.settings.tokens?.grantedScopes;
+        if (Array.isArray(granted) && granted.length > 0) {
+            return acceptedScopes.some(s => granted.includes(s));
+        }
+        const requested = this.settings.requestedScopes;
+        if (Array.isArray(requested)) {
+            return acceptedScopes.some(s => requested.includes(s));
+        }
+        return true;
+    }
+
     private formatMinutesAsHm(totalMins: number): string {
         const hrs = Math.floor(totalMins / 60);
         const remMins = totalMins % 60;
@@ -1554,6 +1595,151 @@ export class GoogleHealthService {
         return count > 0 ? sum / count : null;
     }
 
+    public parseRestingHeartRatePayload(
+        data: HealthListPayload | null | undefined,
+        dateStr: string,
+        targetKey?: string
+    ): HealthMetricMap {
+        const points = data?.dataPoint || data?.dataPoints || data?.points || [];
+        for (const p of points) {
+            const obj = p.dailyRestingHeartRate || p;
+            if (this.isDateObjMatch(obj.date, dateStr)) {
+                const bpm = parseFloat(String(obj.beatsPerMinute ?? ""));
+                if (!isNaN(bpm) && bpm > 0) {
+                    const key = targetKey || this.settings.healthSyncConfig?.resting_heart_rate?.key || "resting_heart_rate";
+                    return { [key]: Math.round(bpm) };
+                }
+            }
+        }
+        return {};
+    }
+
+    public parseOxygenSaturationPayload(
+        data: HealthListPayload | null | undefined,
+        dateStr: string,
+        targetKey?: string
+    ): HealthMetricMap {
+        const points = data?.dataPoint || data?.dataPoints || data?.points || [];
+        const key = targetKey || this.settings.healthSyncConfig?.blood_oxygen?.key || "spo2";
+        let spo2Val: number | null = null;
+
+        for (const p of points) {
+            const obj = p.dailyOxygenSaturation || p;
+            if (this.isDateObjMatch(obj.date, dateStr)) {
+                const pct = parseFloat(String(obj.averagePercentage ?? ""));
+                if (!isNaN(pct) && pct > 0) {
+                    spo2Val = pct;
+                    break;
+                }
+            }
+        }
+
+        if (spo2Val === null) {
+            spo2Val = this.averageSampleValues(points, dateStr, p => {
+                const obj = p.oxygenSaturation || p;
+                return obj ? { sampleTime: obj.sampleTime || p.sampleTime, value: obj.percentage } : null;
+            });
+        }
+
+        return spo2Val !== null && spo2Val > 0 ? { [key]: Math.round(spo2Val * 10) / 10 } : {};
+    }
+
+    public parseRespiratoryRatePayload(
+        data: HealthListPayload | null | undefined,
+        dateStr: string,
+        targetKey?: string
+    ): HealthMetricMap {
+        const points = data?.dataPoint || data?.dataPoints || data?.points || [];
+        const key = targetKey || this.settings.healthSyncConfig?.respiratory_rate?.key || "respiratory_rate";
+        let rrVal: number | null = null;
+
+        for (const p of points) {
+            const obj = p.dailyRespiratoryRate || p;
+            if (this.isDateObjMatch(obj.date, dateStr)) {
+                const br = parseFloat(String(obj.breathsPerMinute ?? ""));
+                if (!isNaN(br) && br > 0) {
+                    rrVal = br;
+                    break;
+                }
+            }
+        }
+
+        if (rrVal === null) {
+            rrVal = this.pickLatestSampleValue(points, dateStr, p => {
+                const obj = p.respiratoryRateSleepSummary || p;
+                const br = obj?.fullSleepStats?.breathsPerMinute
+                    ?? obj?.deepSleepStats?.breathsPerMinute
+                    ?? obj?.remSleepStats?.breathsPerMinute
+                    ?? obj?.lightSleepStats?.breathsPerMinute;
+                return obj ? { sampleTime: obj.sampleTime || p.sampleTime, value: br } : null;
+            });
+        }
+
+        return rrVal !== null && rrVal > 0 ? { [key]: Math.round(rrVal * 10) / 10 } : {};
+    }
+
+    public parseWeightPayload(
+        data: HealthListPayload | null | undefined,
+        dateStr: string,
+        targetKey?: string
+    ): HealthMetricMap {
+        const points = data?.dataPoint || data?.dataPoints || data?.points || [];
+        const key = targetKey || this.settings.healthSyncConfig?.weight?.key || "weight";
+        const grams = this.pickLatestSampleValue(points, dateStr, p => {
+            const obj = p.weight || p;
+            if (!obj) return null;
+            let rawGrams = obj.weightGrams;
+            if (rawGrams === undefined || rawGrams === null || rawGrams === "") {
+                const kgRaw = obj.weightKg ?? obj.kilograms;
+                const kgNum = typeof kgRaw === "number" ? kgRaw : parseFloat(String(kgRaw ?? ""));
+                if (!isNaN(kgNum) && kgNum > 0) {
+                    rawGrams = kgNum * 1000;
+                }
+            }
+            return { sampleTime: obj.sampleTime || p.sampleTime, value: rawGrams };
+        });
+
+        if (grams !== null && grams > 0) {
+            return { [key]: Math.round((grams / 453.59237) * 10) / 10 };
+        }
+        return {};
+    }
+
+    public parseBloodPressurePayload(
+        data: HealthListPayload | null | undefined,
+        dateStr: string,
+        targetKey?: string
+    ): HealthMetricMap {
+        const points = data?.dataPoint || data?.dataPoints || data?.points || [];
+        const key = targetKey || this.settings.healthSyncConfig?.blood_pressure?.key || "blood_pressure";
+        let bestTs = -1;
+        let bestReading: string | null = null;
+
+        for (const p of points) {
+            const obj = p.bloodPressure || p;
+            const sampleTime = obj.sampleTime || p.sampleTime;
+            const interval = obj.interval || p.interval;
+            const matchesDate = sampleTime
+                ? this.isSampleDateMatch(sampleTime, dateStr)
+                : (interval ? (this.isCivilDateMatch(interval, dateStr) || this.isSameLocalDate(interval.startTime || "", dateStr)) : false);
+            if (!matchesDate) continue;
+
+            const sys = parseFloat(String(obj.systolicMmHg ?? obj.systolic ?? ""));
+            const dia = parseFloat(String(obj.diastolicMmHg ?? obj.diastolic ?? ""));
+            if (isNaN(sys) || isNaN(dia) || sys <= 0 || dia <= 0) continue;
+
+            const ts = sampleTime
+                ? this.getSampleTimestamp(sampleTime)
+                : (interval?.startTime ? Date.parse(interval.startTime) || 0 : 0);
+            if (bestReading === null || ts >= bestTs) {
+                bestTs = ts;
+                bestReading = `${Math.round(sys)}/${Math.round(dia)}`;
+            }
+        }
+
+        return bestReading ? { [key]: bestReading } : {};
+    }
+
     private async fetchOptInVitalsAndBody(
         dateStr: string,
         nextDateStr: string,
@@ -1562,94 +1748,41 @@ export class GoogleHealthService {
         const out: HealthMetricMap = {};
 
         // 1. Resting Heart Rate -> daily-resting-heart-rate
-        if (this.isOptInMetricEnabled("resting_heart_rate")) {
+        if (this.isOptInMetricEnabled("resting_heart_rate") && this.hasOptionalReadScope([SCOPE_HEALTH_METRICS_READ])) {
             const res = await this.fetchDataPointsSafe("daily-resting-heart-rate", headers);
-            for (const p of res.dataPoints) {
-                const obj = p.dailyRestingHeartRate || p;
-                if (this.isDateObjMatch(obj.date, dateStr)) {
-                    const bpm = parseFloat(String(obj.beatsPerMinute ?? ""));
-                    if (!isNaN(bpm) && bpm > 0) {
-                        const key = this.settings.healthSyncConfig?.resting_heart_rate?.key || "resting_heart_rate";
-                        out[key] = Math.round(bpm);
-                        break;
-                    }
-                }
-            }
+            Object.assign(out, this.parseRestingHeartRatePayload({ dataPoints: res.dataPoints }, dateStr));
         }
 
         // 2. Blood Oxygen / SpO2 -> daily-oxygen-saturation (fallback: oxygen-saturation)
-        if (this.isOptInMetricEnabled("blood_oxygen")) {
-            const key = this.settings.healthSyncConfig?.blood_oxygen?.key || "spo2";
-            let spo2Val: number | null = null;
+        if (this.isOptInMetricEnabled("blood_oxygen") && this.hasOptionalReadScope([SCOPE_HEALTH_METRICS_READ])) {
             const dailyRes = await this.fetchDataPointsSafe("daily-oxygen-saturation", headers);
-            for (const p of dailyRes.dataPoints) {
-                const obj = p.dailyOxygenSaturation || p;
-                if (this.isDateObjMatch(obj.date, dateStr)) {
-                    const pct = parseFloat(String(obj.averagePercentage ?? ""));
-                    if (!isNaN(pct) && pct > 0) {
-                        spo2Val = pct;
-                        break;
-                    }
-                }
-            }
-            if (spo2Val === null && dailyRes.status !== 403) {
+            let parsed = this.parseOxygenSaturationPayload({ dataPoints: dailyRes.dataPoints }, dateStr);
+            if (Object.keys(parsed).length === 0 && dailyRes.status !== 403) {
                 const sampleRes = await this.fetchDataPointsSafe("oxygen-saturation", headers, "pageSize=1000");
-                spo2Val = this.averageSampleValues(sampleRes.dataPoints, dateStr, p => {
-                    const obj = p.oxygenSaturation || p;
-                    return obj ? { sampleTime: obj.sampleTime || p.sampleTime, value: obj.percentage } : null;
-                });
+                parsed = this.parseOxygenSaturationPayload({ dataPoints: sampleRes.dataPoints }, dateStr);
             }
-            if (spo2Val !== null && spo2Val > 0) {
-                out[key] = Math.round(spo2Val * 10) / 10;
-            }
+            Object.assign(out, parsed);
         }
 
         // 3. Respiratory Rate -> daily-respiratory-rate (fallback: respiratory-rate-sleep-summary)
-        if (this.isOptInMetricEnabled("respiratory_rate")) {
-            const key = this.settings.healthSyncConfig?.respiratory_rate?.key || "respiratory_rate";
-            let rrVal: number | null = null;
+        if (this.isOptInMetricEnabled("respiratory_rate") && this.hasOptionalReadScope([SCOPE_HEALTH_METRICS_READ])) {
             const dailyRes = await this.fetchDataPointsSafe("daily-respiratory-rate", headers);
-            for (const p of dailyRes.dataPoints) {
-                const obj = p.dailyRespiratoryRate || p;
-                if (this.isDateObjMatch(obj.date, dateStr)) {
-                    const br = parseFloat(String(obj.breathsPerMinute ?? ""));
-                    if (!isNaN(br) && br > 0) {
-                        rrVal = br;
-                        break;
-                    }
-                }
-            }
-            if (rrVal === null && dailyRes.status !== 403) {
+            let parsed = this.parseRespiratoryRatePayload({ dataPoints: dailyRes.dataPoints }, dateStr);
+            if (Object.keys(parsed).length === 0 && dailyRes.status !== 403) {
                 const summaryRes = await this.fetchDataPointsSafe("respiratory-rate-sleep-summary", headers);
-                rrVal = this.pickLatestSampleValue(summaryRes.dataPoints, dateStr, p => {
-                    const obj = p.respiratoryRateSleepSummary || p;
-                    const br = obj?.fullSleepStats?.breathsPerMinute
-                        ?? obj?.deepSleepStats?.breathsPerMinute
-                        ?? obj?.remSleepStats?.breathsPerMinute
-                        ?? obj?.lightSleepStats?.breathsPerMinute;
-                    return obj ? { sampleTime: obj.sampleTime || p.sampleTime, value: br } : null;
-                });
+                parsed = this.parseRespiratoryRatePayload({ dataPoints: summaryRes.dataPoints }, dateStr);
             }
-            if (rrVal !== null && rrVal > 0) {
-                out[key] = Math.round(rrVal * 10) / 10;
-            }
+            Object.assign(out, parsed);
         }
 
         // 4. Weight -> weight (weightGrams -> lbs)
-        if (this.isOptInMetricEnabled("weight")) {
+        if (this.isOptInMetricEnabled("weight") && this.hasOptionalReadScope([SCOPE_HEALTH_METRICS_READ, SCOPE_BODY_MEASUREMENTS_READ])) {
             const res = await this.fetchDataPointsSafe("weight", headers, "pageSize=100");
-            const grams = this.pickLatestSampleValue(res.dataPoints, dateStr, p => {
-                const obj = p.weight || p;
-                return obj ? { sampleTime: obj.sampleTime || p.sampleTime, value: obj.weightGrams } : null;
-            });
-            if (grams !== null && grams > 0) {
-                const key = this.settings.healthSyncConfig?.weight?.key || "weight";
-                out[key] = Math.round((grams / 453.59237) * 10) / 10;
-            }
+            Object.assign(out, this.parseWeightPayload({ dataPoints: res.dataPoints }, dateStr));
         }
 
         // 5. Body Fat -> body-fat (percentage)
-        if (this.isOptInMetricEnabled("body_fat")) {
+        if (this.isOptInMetricEnabled("body_fat") && this.hasOptionalReadScope([SCOPE_HEALTH_METRICS_READ, SCOPE_BODY_MEASUREMENTS_READ])) {
             const res = await this.fetchDataPointsSafe("body-fat", headers, "pageSize=100");
             const pct = this.pickLatestSampleValue(res.dataPoints, dateStr, p => {
                 const obj = p.bodyFat || p;
@@ -1662,7 +1795,7 @@ export class GoogleHealthService {
         }
 
         // 6. Blood Glucose -> blood-glucose (mg/dL)
-        if (this.isOptInMetricEnabled("blood_glucose")) {
+        if (this.isOptInMetricEnabled("blood_glucose") && this.hasOptionalReadScope([SCOPE_HEALTH_METRICS_READ])) {
             const res = await this.fetchDataPointsSafe("blood-glucose", headers, "pageSize=500");
             const avgMgDl = this.averageSampleValues(res.dataPoints, dateStr, p => {
                 const obj = p.bloodGlucose || p;
@@ -1675,7 +1808,7 @@ export class GoogleHealthService {
         }
 
         // 7. Body Temperature -> core-body-temperature (fallback: daily-sleep-temperature-derivations)
-        if (this.isOptInMetricEnabled("body_temperature")) {
+        if (this.isOptInMetricEnabled("body_temperature") && this.hasOptionalReadScope([SCOPE_HEALTH_METRICS_READ])) {
             const key = this.settings.healthSyncConfig?.body_temperature?.key || "body_temperature";
             const coreRes = await this.fetchDataPointsSafe("core-body-temperature", headers, "pageSize=100");
             let tempC = this.pickLatestSampleValue(coreRes.dataPoints, dateStr, p => {
@@ -1701,7 +1834,7 @@ export class GoogleHealthService {
         }
 
         // 8. Basal Metabolic Rate -> basal-energy-burned (sum kcal)
-        if (this.isOptInMetricEnabled("basal_metabolic_rate")) {
+        if (this.isOptInMetricEnabled("basal_metabolic_rate") && this.hasOptionalReadScope([SCOPE_ACTIVITY_READ])) {
             const bmrFilter = `basal_energy_burned.interval.civil_start_time >= "${dateStr}" AND basal_energy_burned.interval.civil_start_time < "${nextDateStr}"`;
             let res = await this.fetchDataPointsSafe(
                 "basal-energy-burned",
@@ -1729,16 +1862,91 @@ export class GoogleHealthService {
         return out;
     }
 
-    private parseStageDurationValue(val: unknown): number {
-        if (val === null || val === undefined) return 0;
-        if (typeof val === "string" && val.includes(":")) {
-            const parts = val.split(":");
-            const h = parseInt(parts[0], 10);
-            const m = parseInt(parts[1], 10);
-            return (!isNaN(h) && !isNaN(m)) ? (h * 60 + m) : 0;
+    private normalizeSleepStageType(seg: SleepStageSegment): "DEEP" | "LIGHT" | "REM" | "AWAKE" | null {
+        const raw = String(seg.type || seg.stage || seg.level || seg.sleepStage || "").trim().toUpperCase();
+        if (raw === "DEEP" || raw === "STAGE_DEEP" || raw === "SLEEP_STAGE_DEEP") return "DEEP";
+        if (raw === "LIGHT" || raw === "STAGE_LIGHT" || raw === "SLEEP_STAGE_LIGHT") return "LIGHT";
+        if (raw === "REM" || raw === "STAGE_REM" || raw === "SLEEP_STAGE_REM") return "REM";
+        if (raw === "AWAKE" || raw === "STAGE_AWAKE" || raw === "SLEEP_STAGE_AWAKE" || raw === "WAKE") return "AWAKE";
+        return null;
+    }
+
+    private parseDurationValueMinutes(val: unknown): number {
+        if (val === null || val === undefined || val === "") return 0;
+        if (typeof val === "number") return isFinite(val) && val > 0 ? val : 0;
+        if (typeof val === "object") {
+            const durObj = val as { seconds?: number | string; nanos?: number };
+            const sec = parseFloat(String(durObj.seconds ?? 0));
+            const nanos = typeof durObj.nanos === "number" ? durObj.nanos : 0;
+            const totalSec = (isNaN(sec) ? 0 : sec) + nanos / 1e9;
+            return totalSec > 0 ? totalSec / 60 : 0;
         }
-        const parsed = parseInt(String(val), 10);
-        return (!isNaN(parsed) && parsed > 0) ? parsed : 0;
+        if (typeof val === "string") {
+            const trimmed = val.trim();
+            if (!trimmed) return 0;
+            if (trimmed.includes(":")) {
+                const parts = trimmed.split(":");
+                const h = parseInt(parts[0], 10);
+                const m = parseInt(parts[1], 10);
+                return (!isNaN(h) && !isNaN(m) && (h > 0 || m > 0)) ? (h * 60 + m) : 0;
+            }
+            const protoMatch = trimmed.match(/^(\d+(?:\.\d+)?)s$/i);
+            if (protoMatch) {
+                const secs = parseFloat(protoMatch[1]);
+                return !isNaN(secs) && secs > 0 ? secs / 60 : 0;
+            }
+            const isoMatch = trimmed.match(/^PT(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$/i);
+            if (isoMatch && (isoMatch[1] || isoMatch[2] || isoMatch[3])) {
+                const h = isoMatch[1] ? parseFloat(isoMatch[1]) : 0;
+                const m = isoMatch[2] ? parseFloat(isoMatch[2]) : 0;
+                const s = isoMatch[3] ? parseFloat(isoMatch[3]) : 0;
+                const total = h * 60 + m + s / 60;
+                return total > 0 ? total : 0;
+            }
+            const parsed = parseFloat(trimmed);
+            return (!isNaN(parsed) && parsed > 0) ? parsed : 0;
+        }
+        return 0;
+    }
+
+    private parseStageDurationValue(val: unknown): number {
+        return Math.round(this.parseDurationValueMinutes(val));
+    }
+
+    private civilDateTimeToMs(cdt?: CivilDateTime): number {
+        const d = cdt?.date;
+        if (!d?.year || !d?.month || !d?.day) return NaN;
+        const t = cdt?.time;
+        return Date.UTC(d.year, d.month - 1, d.day, t?.hour || 0, t?.minute || 0, t?.second || 0);
+    }
+
+    private extractSegmentDurationMinutes(seg: SleepStageSegment): number {
+        if (seg.durationMinutes !== undefined && seg.durationMinutes !== null) {
+            return this.parseDurationValueMinutes(seg.durationMinutes);
+        }
+        if (seg.minutes !== undefined && seg.minutes !== null && seg.minutes !== "") {
+            return this.parseDurationValueMinutes(seg.minutes);
+        }
+        const rawSec = seg.durationSeconds ?? seg.seconds;
+        if (rawSec !== undefined && rawSec !== null && rawSec !== "") {
+            const secs = parseFloat(String(rawSec));
+            return (!isNaN(secs) && secs > 0) ? secs / 60 : 0;
+        }
+        if (seg.duration !== undefined && seg.duration !== null) {
+            return this.parseDurationValueMinutes(seg.duration);
+        }
+        const startIso = seg.interval?.startTime || seg.startTime;
+        const endIso = seg.interval?.endTime || seg.endTime;
+        if (startIso && endIso) {
+            const diffMs = Date.parse(endIso) - Date.parse(startIso);
+            if (!isNaN(diffMs) && diffMs > 0) return diffMs / 60000;
+        }
+        const cStartMs = this.civilDateTimeToMs(seg.interval?.civilStartTime);
+        const cEndMs = this.civilDateTimeToMs(seg.interval?.civilEndTime);
+        if (!isNaN(cStartMs) && !isNaN(cEndMs) && cEndMs > cStartMs) {
+            return (cEndMs - cStartMs) / 60000;
+        }
+        return 0;
     }
 
     private extractSleepStageMetrics(sleepObj: SleepRecord): {
@@ -1757,33 +1965,53 @@ export class GoogleHealthService {
         let hasStageData = false;
 
         // 1. Check Google Health v4 stagesSummary (e.g. Pixel Watch / Fitbit on Google Health v4)
-        if (Array.isArray(sleepObj.summary?.stagesSummary) && sleepObj.summary.stagesSummary.length > 0) {
+        const summaryList = [
+            sleepObj.summary?.stagesSummary,
+            sleepObj.stagesSummary,
+            Array.isArray(sleepObj.summary?.stages) ? sleepObj.summary?.stages : undefined
+        ].find((arr): arr is SleepStageSegment[] => Array.isArray(arr) && arr.length > 0);
+
+        if (summaryList) {
             hasStageData = true;
-            for (const st of sleepObj.summary.stagesSummary) {
-                const typeStr = String(st.type || st.stage || "").toUpperCase();
-                const m = parseInt(String(st.minutes ?? st.durationMinutes ?? 0), 10);
-                const validM = (!isNaN(m) && m > 0) ? m : 0;
-                if (typeStr === "DEEP") deepMins += validM;
-                else if (typeStr === "LIGHT") lightMins += validM;
-                else if (typeStr === "REM") remMins += validM;
-                else if (typeStr === "AWAKE") {
-                    awakeMins += validM;
+            let sumDeep = 0;
+            let sumLight = 0;
+            let sumRem = 0;
+            let sumAwake = 0;
+            for (const st of summaryList) {
+                const stageType = this.normalizeSleepStageType(st);
+                const validM = this.extractSegmentDurationMinutes(st);
+                if (stageType === "DEEP") sumDeep += validM;
+                else if (stageType === "LIGHT") sumLight += validM;
+                else if (stageType === "REM") sumRem += validM;
+                else if (stageType === "AWAKE") {
+                    sumAwake += validM;
                     const cnt = parseInt(String(st.count ?? st.segmentCount ?? 0), 10);
                     if (!isNaN(cnt) && cnt > 0) awakeCount += cnt;
                 }
             }
+            deepMins = Math.round(sumDeep);
+            lightMins = Math.round(sumLight);
+            remMins = Math.round(sumRem);
+            awakeMins = Math.round(sumAwake);
         }
 
         // 2. Check direct summary properties for any missing stages
-        const summaryDeep = sleepObj.summary?.stages?.deep;
-        const summaryLight = sleepObj.summary?.stages?.light;
-        const summaryRem = sleepObj.summary?.stages?.rem;
-        const summaryAwake = sleepObj.summary?.stages?.awake;
-        const directDeep = sleepObj.stages && !Array.isArray(sleepObj.stages) ? (sleepObj.stages as Record<string, unknown>).deep : undefined;
-        const directLight = sleepObj.stages && !Array.isArray(sleepObj.stages) ? (sleepObj.stages as Record<string, unknown>).light : undefined;
-        const directRem = sleepObj.stages && !Array.isArray(sleepObj.stages) ? (sleepObj.stages as Record<string, unknown>).rem : undefined;
-        const directAwake = sleepObj.stages && !Array.isArray(sleepObj.stages) ? (sleepObj.stages as Record<string, unknown>).awake : undefined;
+        const summaryStagesMap = sleepObj.summary?.stages && !Array.isArray(sleepObj.summary.stages)
+            ? sleepObj.summary.stages
+            : undefined;
+        const directStagesMap = sleepObj.stages && !Array.isArray(sleepObj.stages)
+            ? sleepObj.stages
+            : undefined;
+        const summaryDeep = summaryStagesMap?.deep;
+        const summaryLight = summaryStagesMap?.light;
+        const summaryRem = summaryStagesMap?.rem;
+        const summaryAwake = summaryStagesMap?.awake;
+        const directDeep = directStagesMap?.deep;
+        const directLight = directStagesMap?.light;
+        const directRem = directStagesMap?.rem;
+        const directAwake = directStagesMap?.awake;
         const readMinutes = (v: unknown): unknown => (typeof v === "object" && v !== null && "minutes" in v ? (v as SleepStageSummaryStats).minutes : v);
+        const readCount = (v: unknown): unknown => (typeof v === "object" && v !== null && "count" in v ? (v as SleepStageSummaryStats).count : undefined);
 
         if (!deepMins) {
             deepMins = this.parseStageDurationValue(
@@ -1830,21 +2058,25 @@ export class GoogleHealthService {
             );
         }
         if (!awakeCount) {
-            const directCount = parseInt(String(
+            const rawDirectCount =
                 sleepObj.summary?.awakeCount ??
                 sleepObj.summary?.interruptions ??
                 sleepObj.levels?.summary?.awake?.count ??
-                ""
-            ), 10);
-            if (!isNaN(directCount) && directCount > 0) {
-                awakeCount = directCount;
-                hasStageData = true;
+                readCount(summaryAwake) ??
+                readCount(directAwake);
+            if (rawDirectCount !== undefined && rawDirectCount !== null && rawDirectCount !== "") {
+                const directCount = parseInt(String(rawDirectCount), 10);
+                if (!isNaN(directCount) && directCount >= 0) {
+                    awakeCount = directCount;
+                    hasStageData = true;
+                }
             }
         }
 
         // 3. Fallback: Aggregate from stages / segments array for any unpopulated stage metrics
-        const stages = sleepObj.stages || sleepObj.segments || sleepObj.levels?.data || sleepObj.stagesList || [];
-        if (Array.isArray(stages) && stages.length > 0) {
+        const stages = [sleepObj.stages, sleepObj.segments, sleepObj.levels?.data, sleepObj.stagesList]
+            .find((arr): arr is SleepStageSegment[] => Array.isArray(arr) && arr.length > 0);
+        if (stages) {
             hasStageData = true;
             let segDeep = 0;
             let segLight = 0;
@@ -1853,32 +2085,21 @@ export class GoogleHealthService {
             let segAwakeCount = 0;
 
             for (const s of stages) {
-                const st = String(s.type || s.stage || s.level || s.sleepStage || "").toUpperCase();
-                let dur = 0;
-                if (s.durationMinutes) {
-                    dur = s.durationMinutes;
-                } else if (s.minutes) {
-                    dur = parseInt(String(s.minutes), 10) || 0;
-                } else if (s.durationSeconds) {
-                    dur = s.durationSeconds / 60;
-                } else if (s.startTime && s.endTime) {
-                    const diffMs = new Date(s.endTime).getTime() - new Date(s.startTime).getTime();
-                    if (!isNaN(diffMs) && diffMs > 0) dur = diffMs / 60000;
-                }
-                const roundedDur = Math.round(dur);
-                if (st === "DEEP" || st === "STAGE_DEEP") segDeep += roundedDur;
-                else if (st === "LIGHT" || st === "STAGE_LIGHT") segLight += roundedDur;
-                else if (st === "REM" || st === "STAGE_REM") segRem += roundedDur;
-                else if (st === "AWAKE" || st === "STAGE_AWAKE" || st === "WAKE") {
-                    segAwake += roundedDur;
+                const stageType = this.normalizeSleepStageType(s);
+                const dur = this.extractSegmentDurationMinutes(s);
+                if (stageType === "DEEP") segDeep += dur;
+                else if (stageType === "LIGHT") segLight += dur;
+                else if (stageType === "REM") segRem += dur;
+                else if (stageType === "AWAKE") {
+                    segAwake += dur;
                     segAwakeCount++;
                 }
             }
 
-            if (!deepMins) deepMins = segDeep;
-            if (!lightMins) lightMins = segLight;
-            if (!remMins) remMins = segRem;
-            if (!awakeMins) awakeMins = segAwake;
+            if (!deepMins) deepMins = Math.round(segDeep);
+            if (!lightMins) lightMins = Math.round(segLight);
+            if (!remMins) remMins = Math.round(segRem);
+            if (!awakeMins) awakeMins = Math.round(segAwake);
             if (!awakeCount) awakeCount = segAwakeCount;
         }
 

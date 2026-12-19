@@ -10,6 +10,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-bottom: 20px;
   border-bottom: 1px solid var(--background-modifier-border);
   padding-bottom: 12px;
@@ -128,10 +130,56 @@
 .health-kpi-trend.trend-down { color: #ef4444; }
 .health-kpi-trend.trend-neutral { color: var(--text-muted); }
 
+.health-kpi-confidence {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+}
+
+.health-chart-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.health-evidence-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.45;
+  cursor: help;
+  border: 1px solid var(--background-modifier-border);
+  background-color: var(--background-primary);
+  color: var(--text-muted);
+}
+
+.health-evidence-badge.health-evidence-tier-supported {
+  color: #10b981;
+  border-color: rgba(16, 185, 129, 0.35);
+  background-color: rgba(16, 185, 129, 0.1);
+}
+
+.health-evidence-badge.health-evidence-tier-suggestive {
+  color: #d97706;
+  border-color: rgba(245, 158, 11, 0.35);
+  background-color: rgba(245, 158, 11, 0.1);
+}
+
+.health-evidence-badge.health-evidence-tier-insufficient {
+  color: var(--text-muted);
+  border-color: var(--background-modifier-border);
+  background-color: var(--background-primary-alt);
+}
+
 /* Charts Grid */
 .health-charts-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   gap: 18px;
   margin-bottom: 24px;
 }
@@ -268,6 +316,7 @@
   padding: 18px 20px;
   margin: 20px 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;

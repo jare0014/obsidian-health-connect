@@ -2,7 +2,8 @@ import { App, MarkdownPostProcessorContext, TFile } from "obsidian";
 import { HealthPluginSettings, DashboardCard } from "../models/HealthSettings";
 import { FormulaEvaluator } from "../services/FormulaEvaluator";
 import { SvgCharts, ChartSeries } from "./SvgCharts";
-import { localExtractMetric } from "../extractors/activeExtractors";
+import { localExtractMetric, localExtractAllMetrics } from "../extractors/activeExtractors";
+import { combineEvidenceTiers, evaluateEvidence, EvidenceResult } from "../services/evidence";
 
 export interface ParsedDashboardOptions {
     days?: number;
@@ -17,6 +18,7 @@ interface ProcessedCardMetric {
     current: string | number;
     sum: number;
     avg: number;
+    evidence: EvidenceResult;
 }
 
 export class HealthDashboardProcessor {
@@ -174,6 +176,14 @@ export class HealthDashboardProcessor {
                 const k = match[1].trim();
                 if (context[k] === undefined) context[k] = match[2].trim();
             }
+            const localMetrics = localExtractAllMetrics?.(file, content, cache?.frontmatter, this.app);
+            if (localMetrics && typeof localMetrics === "object") {
+                for (const [k, v] of Object.entries(localMetrics)) {
+                    if (context[k] === undefined && v !== null && v !== undefined) {
+                        context[k] = v;
+                    }
+                }
+            }
         } catch (e) {}
         return context;
     }
@@ -229,6 +239,7 @@ export class HealthDashboardProcessor {
         const chartsGrid = wrapper.createDiv({ cls: 'health-charts-grid' });
 
         const processedMetrics: ProcessedCardMetric[] = [];
+        const referenceEndDate = opts.endDate || (files.length > 0 ? files[files.length - 1].basename : undefined);
 
         // 1. Process each card's metric data
         for (const c of cards) {
@@ -344,8 +355,16 @@ export class HealthDashboardProcessor {
             
             const sum = history.reduce((a, b) => a + b.value, 0);
             const avg = history.length > 0 ? Math.round((sum / history.length) * 10) / 10 : 0;
+            const evidence = evaluateEvidence({
+                observedDates: history.map(h => h.date),
+                windowDays: (!opts.startDate && !opts.endDate) ? daysRange : undefined,
+                startDate: opts.startDate,
+                endDate: opts.endDate,
+                excludeWeekends: isWeekendExcluded,
+                referenceEndDate
+            });
 
-            processedMetrics.push({ card: c, history, current, sum, avg });
+            processedMetrics.push({ card: c, history, current, sum, avg, evidence });
 
             // KPI Card Tile (if showTile is enabled)
             if (c.showTile !== false) {
@@ -386,6 +405,14 @@ export class HealthDashboardProcessor {
                 }
 
                 cardEl.createDiv({ cls: 'health-kpi-trend trend-neutral', text: trendLabel });
+
+                const confRow = cardEl.createDiv({ cls: 'health-kpi-confidence' });
+                const confBadge = confRow.createSpan({
+                    cls: `health-evidence-badge health-evidence-tier-${evidence.tier}`,
+                    text: `${evidence.badgeLabel} · ${evidence.observedDays}/${evidence.expectedDays}d`
+                });
+                confBadge.setAttribute('title', evidence.tooltip);
+                confBadge.setAttribute('data-evidence-tier', evidence.tier);
             }
         }
 
@@ -429,6 +456,7 @@ export class HealthDashboardProcessor {
                 const legend = chartHeader.createDiv({ cls: 'health-chart-legend' });
                 for (const item of groupItems) {
                     const legItem = legend.createSpan({ cls: 'health-legend-item' });
+                    legItem.setAttribute('title', item.evidence.tooltip);
                     const dot = legItem.createSpan({ cls: 'health-legend-dot' });
                     dot.style.backgroundColor = item.card.color;
                     
@@ -448,6 +476,18 @@ export class HealthDashboardProcessor {
 
                     legItem.createSpan({ text: `${item.card.label} (${stat}${item.card.unit ? ' ' + item.card.unit : ''})` });
                 }
+
+                const groupTier = combineEvidenceTiers(groupItems.map(i => i.evidence.tier));
+                const groupLabel = groupTier === "supported" ? "Supported" : (groupTier === "suggestive" ? "Suggestive" : "Insufficient");
+                const groupTooltip = groupItems
+                    .map(i => `${i.card.label}: ${i.evidence.badgeLabel} (${i.evidence.observedDays}/${i.evidence.expectedDays}d, ${i.evidence.coveragePct}%, max gap ${i.evidence.maxGapDays}d)`)
+                    .join("\n");
+                const groupBadge = chartHeader.createSpan({
+                    cls: `health-evidence-badge health-evidence-tier-${groupTier}`,
+                    text: groupLabel
+                });
+                groupBadge.setAttribute('title', groupTooltip);
+                groupBadge.setAttribute('data-evidence-tier', groupTier);
             } else {
                 const single = groupItems[0];
                 let headerStat = `Avg: ${single.avg}${single.card.unit ? ' ' + single.card.unit : ''}`;
@@ -464,7 +504,14 @@ export class HealthDashboardProcessor {
                         headerStat = `Δ ${sign}${diff}${single.card.unit ? ' ' + single.card.unit : ''}`;
                     }
                 }
-                chartHeader.createSpan({ cls: 'health-chart-avg', text: headerStat });
+                const chartMeta = chartHeader.createDiv({ cls: 'health-chart-meta' });
+                chartMeta.createSpan({ cls: 'health-chart-avg', text: headerStat });
+                const chartBadge = chartMeta.createSpan({
+                    cls: `health-evidence-badge health-evidence-tier-${single.evidence.tier}`,
+                    text: `${single.evidence.badgeLabel} · ${Math.round(single.evidence.coveragePct)}%`
+                });
+                chartBadge.setAttribute('title', single.evidence.tooltip);
+                chartBadge.setAttribute('data-evidence-tier', single.evidence.tier);
             }
 
             const seriesList: ChartSeries[] = groupItems.map(item => ({

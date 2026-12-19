@@ -10,6 +10,7 @@ import { HealthHubModal, HealthHubTab, HealthHubCategory } from "./views/HealthH
 import { HealthSettingsTab } from "./settings/HealthSettingsTab";
 import { WorkoutSyncService } from "./services/WorkoutSyncService";
 import { parseHealthProtocolUri } from "./services/HealthProtocolUri";
+import { localNormalizeFoodRegistry } from "./extractors/activeExtractors";
 import {
     claimAutoSyncOwnership,
     getDevicePlatformLabel,
@@ -285,6 +286,7 @@ export default class HealthConnectPlugin extends Plugin {
             window.clearInterval(this.syncIntervalTimer);
             this.syncIntervalTimer = null;
         }
+        this.oauthService?.dispose?.();
         if (this.activeHubModal) {
             this.activeHubModal.close();
             this.activeHubModal = null;
@@ -560,6 +562,9 @@ export default class HealthConnectPlugin extends Plugin {
         const loaded = await this.loadData();
         this.settings = Object.assign({}, DEFAULT_SETTINGS, loaded);
         this.settings.tokens = Object.assign({}, DEFAULT_SETTINGS.tokens, loaded?.tokens);
+        if (Array.isArray(this.settings.foodRegistry)) {
+            this.settings.foodRegistry = localNormalizeFoodRegistry(this.settings.foodRegistry);
+        }
         if (this.settings.googleHealthSyncInterval > 0 && this.settings.googleHealthSyncInterval < 15) {
             this.settings.googleHealthSyncInterval = 15;
         }

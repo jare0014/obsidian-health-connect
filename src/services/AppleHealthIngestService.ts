@@ -306,7 +306,9 @@ export class AppleHealthIngestService {
      * Applies value with type casting and numeric summation for intra-day repeated entries
      */
     private applyMetricValue(target: Record<string, string | number>, key: string, val: unknown, round: boolean = false): void {
-        let num = typeof val === "number" ? val : parseFloat(String(val));
+        const strVal = typeof val === "string" ? val.trim() : "";
+        const isStructuredText = strVal !== "" && (/^\d+\s*\/\s*\d+$/.test(strVal) || /^\d{1,2}:\d{2}(?::\d{2})?$/.test(strVal));
+        let num = typeof val === "number" ? val : (isStructuredText ? NaN : parseFloat(strVal));
 
         if (!isNaN(num)) {
             if (round) {

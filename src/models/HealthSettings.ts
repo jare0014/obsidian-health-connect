@@ -40,6 +40,7 @@ export interface BiometricCatalogEntry {
     source: 'google_health' | 'frontmatter_only';
     cloudDataType?: string;
     requiredScope?: string;
+    acceptedScopes?: string[];
     scopeHint: string;
 }
 
@@ -257,7 +258,11 @@ export const BIOMETRIC_CATALOG: BiometricCatalogEntry[] = [
         source: "google_health",
         cloudDataType: "weight",
         requiredScope: "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
-        scopeHint: "googlehealth.health_metrics_and_measurements.readonly"
+        acceptedScopes: [
+            "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
+            "https://www.googleapis.com/auth/googlehealth.body_measurements.readonly"
+        ],
+        scopeHint: "googlehealth.health_metrics_and_measurements.readonly / body_measurements.readonly"
     },
     {
         key: "body_fat",
@@ -267,7 +272,11 @@ export const BIOMETRIC_CATALOG: BiometricCatalogEntry[] = [
         source: "google_health",
         cloudDataType: "body-fat",
         requiredScope: "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
-        scopeHint: "googlehealth.health_metrics_and_measurements.readonly"
+        acceptedScopes: [
+            "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
+            "https://www.googleapis.com/auth/googlehealth.body_measurements.readonly"
+        ],
+        scopeHint: "googlehealth.health_metrics_and_measurements.readonly / body_measurements.readonly"
     },
     {
         key: "blood_pressure",
@@ -309,6 +318,14 @@ export const BIOMETRIC_CATALOG: BiometricCatalogEntry[] = [
     }
 ];
 
+/** Return accepted OAuth scopes for a catalog entry. */
+export function getCatalogAcceptedScopes(entry: BiometricCatalogEntry): string[] {
+    if (entry.acceptedScopes && entry.acceptedScopes.length > 0) {
+        return entry.acceptedScopes;
+    }
+    return entry.requiredScope ? [entry.requiredScope] : [];
+}
+
 /** Return catalog entries not yet present in healthSyncConfig. */
 export function getUnmappedBiometrics(
     healthSyncConfig?: Record<string, MetricSyncDef>
@@ -326,6 +343,7 @@ export interface FoodItem {
     caffeineMg?: number;
     alcoholMg?: number;
     waterMl?: number;
+    hydrationMl?: number;
     calories?: number;
     proteinG?: number;
 }
@@ -384,7 +402,6 @@ export interface HealthPluginSettings {
 }
 
 export const DEFAULT_FOOD_ITEMS: FoodItem[] = [
-    { id: "americano", name: "Americano", category: "caffeine", unit: "cup (12 oz)", defaultAmount: 1, caffeineMg: 150, calories: 5 },
     { id: "espresso", name: "Espresso", category: "caffeine", unit: "shot", defaultAmount: 1, caffeineMg: 75, calories: 3 },
     { id: "protein_shake", name: "Protein Shake", category: "nutrition", unit: "serving", defaultAmount: 1, proteinG: 30, calories: 160 },
     { id: "protein_waffles", name: "Protein Waffles", category: "nutrition", unit: "serving", defaultAmount: 1, proteinG: 12, calories: 322 },

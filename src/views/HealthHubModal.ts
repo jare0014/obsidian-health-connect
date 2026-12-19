@@ -2,6 +2,8 @@ import { App, Modal, Setting, Notice } from "obsidian";
 import HealthConnectPlugin from "../main";
 import { splitWorkoutEntries } from "../services/WorkoutDeduplicator";
 import { parseNutritionLogTime } from "../services/NutritionLogTime";
+import { resolveFoodWaterMl } from "../services/FoodHydration";
+import { localNormalizeFoodRegistry } from "../extractors/activeExtractors";
 import { 
     FoodItem, 
     WorkoutItem, 
@@ -308,7 +310,8 @@ export class HealthHubModal extends Modal {
             if (cur.caffeineMg) pills.push(`⚡ Caffeine: ${Math.round(cur.caffeineMg * this.logAmount)} mg`);
             if (cur.proteinG) pills.push(`💪 Protein: ${Math.round(cur.proteinG * this.logAmount)} g`);
             if (cur.calories) pills.push(`🔥 Energy: ${Math.round(cur.calories * this.logAmount)} kcal`);
-            if (cur.waterMl) pills.push(`💧 Hydration: ${Math.round((cur.waterMl * this.logAmount) / 29.57)} oz (${Math.round(cur.waterMl * this.logAmount)} ml)`);
+            const waterMl = resolveFoodWaterMl(cur);
+            if (waterMl > 0) pills.push(`💧 Hydration: ${Math.round((waterMl * this.logAmount) / 29.57)} oz (${Math.round(waterMl * this.logAmount)} ml)`);
             if (cur.alcoholMg) pills.push(`🍸 Alcohol: ${Math.round((cur.alcoholMg * this.logAmount) / 1000)} g`);
             pills.forEach(p => {
                 const pill = summaryEl.createDiv({ text: p });
@@ -1038,7 +1041,7 @@ export class HealthHubModal extends Modal {
         items.forEach((item, idx) => {
             new Setting(container)
                 .setName(`${item.name} (${item.unit})`)
-                .setDesc(`Category: ${item.category} | ${item.calories ? item.calories + ' kcal ' : ''}${item.proteinG ? item.proteinG + 'g protein ' : ''}${item.caffeineMg ? item.caffeineMg + 'mg caff' : ''}`)
+                .setDesc(`Category: ${item.category} | ${item.calories ? item.calories + ' kcal ' : ''}${item.proteinG ? item.proteinG + 'g protein ' : ''}${item.caffeineMg ? item.caffeineMg + 'mg caff ' : ''}${resolveFoodWaterMl(item) ? resolveFoodWaterMl(item) + 'ml water' : ''}`)
                 .addButton(btn => btn
                     .setButtonText("Delete")
                     .setWarning()
@@ -1271,9 +1274,9 @@ export class HealthHubModal extends Modal {
 
     public async loadFoodRegistry(): Promise<FoodItem[]> {
         if (this.plugin.settings.foodRegistry && this.plugin.settings.foodRegistry.length > 0) {
-            return this.plugin.settings.foodRegistry;
+            return localNormalizeFoodRegistry(this.plugin.settings.foodRegistry);
         }
-        return DEFAULT_FOOD_ITEMS;
+        return localNormalizeFoodRegistry(DEFAULT_FOOD_ITEMS);
     }
 
     public async saveFoodRegistry(items: FoodItem[]): Promise<void> {

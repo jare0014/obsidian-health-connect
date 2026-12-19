@@ -529,6 +529,7 @@ export class GoogleOAuthService {
     }
 
     private getNodeRequire(): NodeRequireFn | null {
+        if (!Platform.isDesktopApp) return null;
         const win = window as Window & { require?: NodeRequireFn };
         if (typeof win.require === "function") return win.require;
         if (typeof require === "function") return require as NodeRequireFn;
@@ -685,6 +686,14 @@ export class GoogleOAuthService {
                 cleanup();
             }
         }, 120000);
+    }
+
+    public dispose(): void {
+        if (this.activeServer) {
+            try { this.activeServer.close(); } catch {}
+            this.activeServer = null;
+        }
+        this.isAuthenticating = false;
     }
 
     public async testConnection(): Promise<{ ok: boolean; message: string }> {

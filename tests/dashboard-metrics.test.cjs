@@ -2258,6 +2258,163 @@ test('parseSleepPayload extracts LIGHT, REM, AWAKE durations and interruption co
     assert.equal(fallbackRes.interruptions, 2);
 });
 
+test('parseSleepPayload supports Google Health v4 nested stage intervals, duration strings, sub-minute awake accumulation, and DailyNoteWriter frontmatter round-trip', async () => {
+    const requestedUrls = [];
+    const { DEFAULT_SETTINGS } = loadTsModule(
+        path.join(__dirname, '../src/models/HealthSettings.ts'),
+        () => ({})
+    );
+    const { GoogleHealthService } = loadTsModule(
+        path.join(__dirname, '../src/services/GoogleHealthService.ts'),
+        id => id === 'obsidian' ? {
+            Notice: class {},
+            requestUrl: async (req) => {
+                const url = String(req.url);
+                requestedUrls.push(url);
+                if (url.includes('dataTypes/sleep/dataPoints')) {
+                    return {
+                        status: 200,
+                        json: {
+                            dataPoints: [{
+                                sleep: {
+                                    interval: {
+                                        startTime: '2026-11-24T05:00:00Z',
+                                        endTime: '2026-11-24T12:30:00Z',
+                                        civilEndTime: { date: { year: 2026, month: 11, day: 24 }, time: { hour: 6, minute: 30 } }
+                                    },
+                                    stages: [
+                                        { type: 'STAGE_LIGHT', interval: { startTime: '2026-11-24T05:00:00Z', endTime: '2026-11-24T08:15:00Z' } },
+                                        { type: 'STAGE_AWAKE', durationSeconds: 45 },
+                                        { sleepStage: 'SLEEP_STAGE_REM', interval: { startTime: '2026-11-24T08:16:00Z', endTime: '2026-11-24T09:56:00Z' } },
+                                        { level: 'WAKE', durationSeconds: 45 },
+                                        { stage: 'DEEP', interval: { startTime: '2026-11-24T09:57:00Z', endTime: '2026-11-24T11:07:00Z' } }
+                                    ]
+                                }
+                            }]
+                        }
+                    };
+                }
+                return { status: 200, json: { dataPoints: [] } };
+            }
+        } : {}
+    );
+    const { DailyNoteWriter } = loadTsModule(
+        path.join(__dirname, '../src/services/DailyNoteWriter.ts'),
+        id => id === 'obsidian' ? {
+            App: class {},
+            TFile: class {},
+            Notice: class {},
+            normalizePath: p => p,
+            moment: () => ({ format: () => '2026-11-24' })
+        } : {}
+    );
+
+    const svc = new GoogleHealthService({
+        healthSyncConfig: {
+            sleep: { enabled: true, destination: 'frontmatter', key: 'Sleep_hours' },
+            deep_sleep: { enabled: true, destination: 'frontmatter', key: 'Deep_sleep' },
+            light_sleep: { enabled: true, destination: 'frontmatter', key: 'Light_sleep' },
+            rem_sleep: { enabled: true, destination: 'frontmatter', key: 'REM_sleep' },
+            awake_sleep: { enabled: true, destination: 'frontmatter', key: 'Awake_sleep' },
+            sleep_interruptions: { enabled: true, destination: 'frontmatter', key: 'sleep_interruptions' }
+        }
+    }, { getAccessToken: async () => 'tok' });
+
+    const fetched = await svc.fetchDailyHealth(new Date(2026, 10, 24, 12, 0, 0));
+    assert.equal(fetched.Sleep_hours, '6:05'); // 70 + 195 + 100 = 365m
+    assert.equal(fetched.Deep_sleep, '1:10');
+    assert.equal(fetched.Light_sleep, '3:15');
+    assert.equal(fetched.REM_sleep, '1:40');
+    assert.equal(fetched.Awake_sleep, '0:02'); // 45s + 45s = 90s -> 1.5m -> 2m
+    assert.equal(fetched.sleep_interruptions, 2);
+
+    // Zero extra sleep API calls or OAuth scopes beyond sleep.readonly + single sleep/dataPoints query
+    assert.equal(requestedUrls.filter(u => u.includes('dataTypes/sleep')).length, 1);
+    assert.equal(
+        DEFAULT_SETTINGS.requestedScopes.filter(s => s.includes('sleep')).length,
+        1
+    );
+
+    // Also verify stagesSummary protobuf/ISO durations + zero-interruption stage payload + object-stages fallback
+    const protoSummaryPayload = {
+        dataPoints: [{
+            sleep: {
+                interval: { startTime: '2026-11-24T05:00:00Z', endTime: '2026-11-24T12:00:00Z' },
+                summary: {
+                    minutesAsleep: 380,
+                    stagesSummary: [
+                        { type: 'SLEEP_STAGE_LIGHT', duration: 'PT3H20M' },
+                        { stage: 'REM', duration: '5400s' },
+                        { type: 'DEEP', durationSeconds: 5400 },
+                        { type: 'AWAKE', minutes: 0, count: 0 }
+                    ]
+                }
+            }
+        }]
+    };
+    const protoRes = svc.parseSleepPayload(protoSummaryPayload);
+    assert.equal(protoRes.Light_sleep, '3:20');
+    assert.equal(protoRes.REM_sleep, '1:30');
+    assert.equal(protoRes.Deep_sleep, '1:30');
+    assert.equal(protoRes.Awake_sleep, undefined);
+    assert.equal(protoRes.sleep_interruptions, 0);
+
+    const objectStagesFallbackPayload = {
+        dataPoints: [{
+            sleep: {
+                interval: { startTime: '2026-11-24T05:00:00Z', endTime: '2026-11-24T11:00:00Z' },
+                summary: { minutesAsleep: 330 },
+                stages: { deep: 60 },
+                segments: [
+                    { type: 'LIGHT', minutes: 180 },
+                    { type: 'REM', minutes: 90 },
+                    { type: 'AWAKE', minutes: 12 }
+                ]
+            }
+        }]
+    };
+    const objFallbackRes = svc.parseSleepPayload(objectStagesFallbackPayload);
+    assert.equal(objFallbackRes.Deep_sleep, '1:00');
+    assert.equal(objFallbackRes.Light_sleep, '3:00');
+    assert.equal(objFallbackRes.REM_sleep, '1:30');
+    assert.equal(objFallbackRes.Awake_sleep, '0:12');
+    assert.equal(objFallbackRes.sleep_interruptions, 1);
+
+    // Verify DailyNoteWriter writes sleep stage extras + interruptions to frontmatter and skips redundant writes
+    const fm = {};
+    let processCalls = 0;
+    const mockApp = {
+        vault: { getMarkdownFiles: () => [], read: async () => '' },
+        metadataCache: { getFileCache: () => ({ frontmatter: fm }) },
+        fileManager: {
+            processFrontMatter: async (_file, fn) => {
+                processCalls++;
+                fn(fm);
+            }
+        }
+    };
+    const writer = new DailyNoteWriter(mockApp, { healthSyncConfig: {} });
+    writer.getOrCreateDailyNote = async () => ({ basename: '2026-11-24', name: '2026-11-24.md' });
+
+    assert.equal(await writer.writeData('2026-11-24', fetched, false), true);
+    assert.equal(processCalls, 1);
+    assert.equal(fm.Sleep_hours, '6:05');
+    assert.equal(fm.Deep_sleep, '1:10');
+    assert.equal(fm.Light_sleep, '3:15');
+    assert.equal(fm.REM_sleep, '1:40');
+    assert.equal(fm.Awake_sleep, '0:02');
+    assert.equal(fm.sleep_interruptions, '2');
+
+    // Re-writing unchanged values must not dirty the note
+    assert.equal(await writer.writeData('2026-11-24', fetched, false), true);
+    assert.equal(processCalls, 1);
+
+    // Explicit 0 interruptions writes "0" cleanly
+    assert.equal(await writer.writeData('2026-11-24', protoRes, false), true);
+    assert.equal(processCalls, 2);
+    assert.equal(fm.sleep_interruptions, '0');
+});
+
 test('fetchDailyHealth skips disabled/unmapped vitals and fetches enabled Google Health v4 vitals gracefully', async () => {
     const requestedUrls = [];
     const targetDate = new Date(2026, 10, 24, 12, 0, 0); // 2026-11-24
@@ -3708,4 +3865,122 @@ test('HealthSettingsTab exposes Obsidian 1.13 settings-search definitions and co
     assert.ok(saveCount >= 3);
     assert.ok(setupAutoSyncCount >= 2);
     assert.ok(updateCount >= 2);
+});
+
+test('GoogleOAuthService gates node require behind Platform.isDesktopApp and disposes active server', () => {
+    const { GoogleOAuthService } = loadTsModule(
+        path.join(__dirname, '../src/services/GoogleOAuthService.ts'),
+        id => id === 'obsidian' ? {
+            Modal: class {},
+            Notice: class {},
+            Platform: { isDesktopApp: false, isMobileApp: true },
+            Setting: class {},
+            requestUrl: async () => ({ status: 200, text: '{}', json: {} })
+        } : {}
+    );
+
+    const prevWinRequire = globalThis.window.require;
+    const prevWinOpen = globalThis.window.open;
+    const openedUrls = [];
+    let requireCalled = false;
+    globalThis.window.require = () => { requireCalled = true; return {}; };
+    globalThis.window.open = (url, target) => { openedUrls.push({ url, target }); };
+
+    try {
+        const oauth = new GoogleOAuthService({}, { clientId: 'c', clientSecret: 's', tokens: {} }, async () => {});
+        assert.equal(oauth.getNodeRequire(), null);
+        oauth.openExternalAuthUrl('https://accounts.google.com/o/oauth2/v2/auth');
+        assert.equal(requireCalled, false);
+        assert.deepEqual(openedUrls, [{ url: 'https://accounts.google.com/o/oauth2/v2/auth', target: '_blank' }]);
+
+        let closed = false;
+        oauth.activeServer = { close() { closed = true; } };
+        oauth.isAuthenticating = true;
+        oauth.dispose();
+        assert.equal(closed, true);
+        assert.equal(oauth.activeServer, null);
+        assert.equal(oauth.isAuthenticating, false);
+    } finally {
+        globalThis.window.require = prevWinRequire;
+        globalThis.window.open = prevWinOpen;
+    }
+});
+
+test('HealthSettingsTab copy codeblock button handles unavailable navigator.clipboard safely', () => {
+    const notices = [];
+    const { HealthSettingsTab } = loadTsModule(
+        path.join(__dirname, '../src/settings/HealthSettingsTab.ts'),
+        id => id === 'obsidian' ? {
+            App: class {},
+            PluginSettingTab: class { constructor(app, plugin) { this.app = app; this.plugin = plugin; } },
+            Setting: class {
+                setName() { return this; }
+                setDesc() { return this; }
+                setHeading() { return this; }
+                addToggle() { return this; }
+                addText() { return this; }
+                addTextArea() { return this; }
+                addDropdown() { return this; }
+                addSlider() { return this; }
+                addButton() { return this; }
+                addExtraButton() { return this; }
+                setClass() { return this; }
+            },
+            Notice: class { constructor(m) { notices.push(m); } },
+            Platform: { isDesktopApp: false, isMobileApp: true, isAndroidApp: true, isIosApp: false }
+        } : {}
+    );
+
+    const makeNode = (tagName = 'div', opts = {}) => {
+        const node = createMockElement(tagName, opts.cls || '');
+        if (opts.text) node.textContent = opts.text;
+        node.appendText = (t) => { node.textContent += t; };
+        node.setCssStyles = (s) => { Object.assign(node.style, s); };
+        node.createEl = (t, o = {}) => {
+            const child = makeNode(t, o);
+            node.children.push(child);
+            return child;
+        };
+        node.createDiv = (o = {}) => {
+            const child = makeNode('div', o);
+            node.children.push(child);
+            return child;
+        };
+        node.createSpan = (o = {}) => {
+            const child = makeNode('span', o);
+            node.children.push(child);
+            return child;
+        };
+        return node;
+    };
+
+    const tab = new HealthSettingsTab({ vault: { getMarkdownFiles: () => [] } }, { settings: {} });
+    const container = makeNode('div');
+    tab.renderCodeblockCard(container);
+
+    const findButton = (node, label) => {
+        if (node.tagName === 'button' && node.textContent === label) return node;
+        for (const child of node.children || []) {
+            const found = findButton(child, label);
+            if (found) return found;
+        }
+        return null;
+    };
+
+    const copyBtn = findButton(container, 'Copy Codeblock');
+    assert.ok(copyBtn, 'Copy Codeblock button should be rendered');
+
+    const prevDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
+    try {
+        copyBtn.onclick();
+        assert.equal(notices.length, 1);
+        assert.match(notices[0], /Clipboard copy is unavailable/);
+    } finally {
+        if (prevDescriptor) {
+            Object.defineProperty(globalThis, 'navigator', prevDescriptor);
+        } else {
+            delete globalThis.navigator;
+        }
+    }
 });

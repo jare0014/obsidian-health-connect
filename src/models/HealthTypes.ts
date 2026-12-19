@@ -40,6 +40,7 @@ export interface FoodItem {
     caffeineMg?: number;
     alcoholMg?: number;
     waterMl?: number;
+    hydrationMl?: number;
     calories?: number;
     proteinG?: number;
 }
@@ -82,15 +83,6 @@ export interface HealthPluginSettings {
 }
 
 export const DEFAULT_FOOD_ITEMS: FoodItem[] = [
-    {
-        id: "americano",
-        name: "Americano",
-        category: "caffeine",
-        unit: "cup (12 oz)",
-        defaultAmount: 1,
-        caffeineMg: 150,
-        calories: 5
-    },
     {
         id: "espresso",
         name: "Espresso",

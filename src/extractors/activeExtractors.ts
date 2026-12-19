@@ -1,1 +1,6 @@
-export { localExtractMetric, localReconcileWorkouts } from "./defaultExtractors";
+export {
+    localExtractMetric,
+    localExtractAllMetrics,
+    localNormalizeFoodRegistry,
+    localReconcileWorkouts
+} from "./defaultExtractors";

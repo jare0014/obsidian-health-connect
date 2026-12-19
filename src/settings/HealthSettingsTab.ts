@@ -3,7 +3,7 @@ import type { SettingDefinitionItem } from "obsidian";
 import HealthConnectPlugin from "../main";
 import { HealthDashboardProcessor } from "../views/HealthDashboardProcessor";
 import { FormulaEvaluator } from "../services/FormulaEvaluator";
-import { CalculatedMetric, DashboardCard, BIOMETRIC_CATALOG, getUnmappedBiometrics } from "../models/HealthSettings";
+import { CalculatedMetric, DashboardCard, BIOMETRIC_CATALOG, getCatalogAcceptedScopes, getUnmappedBiometrics } from "../models/HealthSettings";
 import {
     claimAutoSyncOwnership,
     getAutoSyncOwnerDisplayLabel,
@@ -890,7 +890,12 @@ export class HealthSettingsTab extends PluginSettingTab {
 
         const copyCbBtn = cbActions.createEl("button", { text: "Copy Codeblock", cls: "mod-cta" });
         copyCbBtn.onclick = () => {
-            navigator.clipboard.writeText("```health-dashboard\n```").then(() => {
+            const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
+            if (!clipboard || typeof clipboard.writeText !== "function") {
+                new Notice("Clipboard copy is unavailable on this device. Please copy the codeblock below manually.");
+                return;
+            }
+            clipboard.writeText("```health-dashboard\n```").then(() => {
                 new Notice("Copied ```health-dashboard``` codeblock to clipboard!");
             }).catch(() => new Notice("Could not copy the health dashboard codeblock."));
         };
@@ -1853,7 +1858,7 @@ export class HealthSettingsTab extends PluginSettingTab {
 
         const unmappedMetrics = getUnmappedBiometrics(this.plugin.settings.healthSyncConfig);
 
-        const addMappingRow = mappingCard.createDiv({ style: "display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:16px;" });
+        const addMappingRow = mappingCard.createDiv({ style: "display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:6px;" });
         const metricSelect = addMappingRow.createEl("select", { cls: "dropdown" });
         if (unmappedMetrics.length === 0) {
             const emptyOpt = metricSelect.createEl("option", { text: "All available metrics are mapped", value: "" });
@@ -1863,13 +1868,43 @@ export class HealthSettingsTab extends PluginSettingTab {
         } else {
             metricSelect.createEl("option", { text: "-- Select Unmapped Metric to Configure --", value: "" });
             unmappedMetrics.forEach(m => {
-                const sourceTag = m.source === "frontmatter_only" ? " [Frontmatter Only]" : "";
+                const sourceTag = m.source === "frontmatter_only" ? " [Frontmatter Only]" : " [Cloud Sync]";
                 metricSelect.createEl("option", { text: `${m.label}${sourceTag}`, value: m.key });
             });
         }
 
         const addMetricBtn = addMappingRow.createEl("button", { text: "+ Map Metric", cls: "mod-cta" });
         addMetricBtn.disabled = unmappedMetrics.length === 0;
+
+        const unmappedSourceHint = mappingCard.createDiv({
+            cls: "health-unmapped-source-hint",
+            style: "font-size:0.8em; color:var(--text-muted); margin-bottom:14px;"
+        });
+        const updateUnmappedHint = () => {
+            if (unmappedMetrics.length === 0) {
+                unmappedSourceHint.setText("");
+                return;
+            }
+            const selected = BIOMETRIC_CATALOG.find(m => m.key === metricSelect.value);
+            if (!selected) {
+                const cloudCount = unmappedMetrics.filter(m => m.source === "google_health").length;
+                const fmCount = unmappedMetrics.filter(m => m.source === "frontmatter_only").length;
+                unmappedSourceHint.setText(`Unmapped breakdown: ${cloudCount} Cloud Sync (Google Health v4) • ${fmCount} Frontmatter-only.`);
+                return;
+            }
+            if (selected.source === "frontmatter_only") {
+                unmappedSourceHint.setText(`Frontmatter-only: ${selected.scopeHint}`);
+                return;
+            }
+            const acceptedScopes = getCatalogAcceptedScopes(selected);
+            const requested = this.plugin.settings.requestedScopes || [];
+            const hasScopeEnabled = acceptedScopes.length === 0 || acceptedScopes.some(sc => requested.includes(sc));
+            const scopeWarning = hasScopeEnabled ? "" : " (Enable optional scope under Google Health OAuth Scopes above)";
+            unmappedSourceHint.setText(`Cloud-fetched (${selected.cloudDataType}) • Scope: ${selected.scopeHint}${scopeWarning}`);
+        };
+        metricSelect.onchange = updateUnmappedHint;
+        updateUnmappedHint();
+
         addMetricBtn.onclick = async () => {
             const selectedKey = metricSelect.value;
             if (!selectedKey) {
@@ -1914,8 +1949,8 @@ export class HealthSettingsTab extends PluginSettingTab {
                 nameTd.createDiv({ text: displayLabel, style: "font-weight:600;" });
                 if (catalogMatch) {
                     const sourceNote = catalogMatch.source === "frontmatter_only"
-                        ? catalogMatch.scopeHint
-                        : `Cloud (${catalogMatch.cloudDataType}) • Scope: ${catalogMatch.scopeHint}`;
+                        ? `Frontmatter-only • ${catalogMatch.scopeHint}`
+                        : `Cloud-fetched (${catalogMatch.cloudDataType}) • Scope: ${catalogMatch.scopeHint}`;
                     nameTd.createDiv({ text: sourceNote, style: "font-size:0.78em; color:var(--text-muted);" });
                 }
 
